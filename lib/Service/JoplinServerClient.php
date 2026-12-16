@@ -110,6 +110,14 @@ class JoplinServerClient {
 		$this->throwOnError($response);
 	}
 
+	/** Deletes a sync item; other clients see it as deleted in their next delta. */
+	public function deleteItem(string $name): void {
+		$response = $this->request('DELETE', 'api/items/root:/' . $this->encodeName($name) . ':');
+		if ($response->getStatusCode() !== 404) {
+			$this->throwOnError($response);
+		}
+	}
+
 	/**
 	 * Acquires (or refreshes) a lock, like Joplin's LockHandler.
 	 * Sync locks can be held by several clients at once; they only exclude exclusive locks

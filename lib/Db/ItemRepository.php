@@ -340,6 +340,84 @@ class ItemRepository {
 		];
 	}
 
+	/** All tags, used or not (for suggestions). */
+	public function allTags(string $userId): array {
+		$tags = [];
+		foreach ($this->select($userId, ItemParser::TYPE_TAG, ['item_id', 'title']) as $row) {
+			$tags[] = ['id' => $row['item_id'], 'title' => $this->dec($row['title'])];
+		}
+		usort($tags, fn ($a, $b) => strnatcasecmp($a['title'], $b['title']));
+		return $tags;
+	}
+
+	/** Oldest tag with this title, compared case-insensitively like Tag.loadByTitle(). */
+	public function findTagByTitle(string $userId, string $title): ?array {
+		$want = mb_strtolower(trim($title));
+		$found = null;
+		foreach ($this->select($userId, ItemParser::TYPE_TAG, ['item_id', 'title', 'created_time']) as $row) {
+			if (mb_strtolower(trim($this->dec($row['title']))) === $want
+				&& ($found === null || (int)$row['created_time'] < (int)$found['created_time'])) {
+				$found = $row;
+			}
+		}
+		return $found === null ? null : ['id' => $found['item_id'], 'title' => $this->dec($found['title'])];
+	}
+
+	/** @return list<string> ids of the note-tag links of a note (optionally only for one tag) */
+	public function noteTagIds(string $userId, string $noteId, ?string $tagId = null): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('item_id')->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_NOTE_TAG, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('note_id', $qb->createNamedParameter($noteId)));
+		if ($tagId !== null) {
+			$qb->andWhere($qb->expr()->eq('tag_id', $qb->createNamedParameter($tagId)));
+		}
+		$ids = [];
+		$r = $qb->executeQuery();
+		while ($row = $r->fetch()) {
+			$ids[] = (string)$row['item_id'];
+		}
+		$r->closeCursor();
+		return $ids;
+	}
+
+	/**
+	 * Notes and notebooks directly inside a notebook, trashed or not.
+	 * @return list<array{id: string, type: int, deletedTime: int}>
+	 */
+	public function children(string $userId, string $folderId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('item_id', 'item_type', 'deleted_time')->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->in('item_type', $qb->createNamedParameter([ItemParser::TYPE_NOTE, ItemParser::TYPE_FOLDER], IQueryBuilder::PARAM_INT_ARRAY)))
+			->andWhere($qb->expr()->eq('parent_id', $qb->createNamedParameter($folderId)));
+		$out = [];
+		$r = $qb->executeQuery();
+		while ($row = $r->fetch()) {
+			$out[] = ['id' => (string)$row['item_id'], 'type' => (int)$row['item_type'], 'deletedTime' => (int)$row['deleted_time']];
+		}
+		$r->closeCursor();
+		return $out;
+	}
+
+	/** Notebooks in the trash, for the Trash view. */
+	public function trashedFolders(string $userId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('item_id', 'parent_id', 'title', 'deleted_time')->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_FOLDER, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gt('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+		$out = [];
+		$r = $qb->executeQuery();
+		while ($row = $r->fetch()) {
+			$out[] = ['id' => $row['item_id'], 'parentId' => (string)$row['parent_id'], 'title' => $this->dec($row['title']), 'deletedTime' => (int)$row['deleted_time']];
+		}
+		$r->closeCursor();
+		usort($out, fn ($a, $b) => strnatcasecmp($a['title'], $b['title']));
+		return $out;
+	}
+
 	public function find(string $userId, string $itemId): ?array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')->from(self::TABLE)

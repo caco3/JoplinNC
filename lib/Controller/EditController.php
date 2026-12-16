@@ -9,6 +9,7 @@ namespace OCA\JoplinNC\Controller;
 use OCA\JoplinNC\AppInfo\Application;
 use OCA\JoplinNC\Db\ItemRepository;
 use OCA\JoplinNC\Service\JoplinServerException;
+use OCA\JoplinNC\Service\ResourceCache;
 use OCA\JoplinNC\Service\WriteException;
 use OCA\JoplinNC\Service\WriteService;
 use OCP\AppFramework\Controller;
@@ -24,12 +25,15 @@ use Psr\Log\LoggerInterface;
  * Changes to notes and notebooks; every change is written to Joplin Server right away.
  */
 class EditController extends Controller {
+	private const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
+
 	public function __construct(
 		IRequest $request,
 		private IUserSession $userSession,
 		private WriteService $writer,
 		private ItemRepository $items,
 		private LoggerInterface $logger,
+		private ResourceCache $resourceCache,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -72,7 +76,72 @@ class EditController extends Controller {
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'POST', url: '/api/notes/{id}/restore', requirements: ['id' => '[a-f0-9]{32}'])]
 	public function restoreNote(string $id): JSONResponse {
-		return $this->run(fn (string $uid) => $this->noteResult($uid, $this->writer->updateNote($uid, $id, ['deleted' => false], null)));
+		return $this->run(fn (string $uid) => $this->noteResult($uid, $this->writer->restoreNote($uid, $id)));
+	}
+
+	/** Deletes a note in the trash for good. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'DELETE', url: '/api/notes/{id}', requirements: ['id' => '[a-f0-9]{32}'])]
+	public function deleteNote(string $id): JSONResponse {
+		return $this->run(function (string $uid) use ($id) {
+			$this->writer->deleteNotePermanently($uid, $id);
+			return ['id' => $id];
+		});
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/notes/{id}/tags', requirements: ['id' => '[a-f0-9]{32}'])]
+	public function addTag(string $id, string $title): JSONResponse {
+		return $this->run(function (string $uid) use ($id, $title) {
+			$this->writer->addTag($uid, $id, $title);
+			return ['note' => $this->items->note($uid, $id)];
+		});
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'DELETE', url: '/api/notes/{id}/tags/{tagId}', requirements: ['id' => '[a-f0-9]{32}', 'tagId' => '[a-f0-9]{32}'])]
+	public function removeTag(string $id, string $tagId): JSONResponse {
+		return $this->run(function (string $uid) use ($id, $tagId) {
+			$this->writer->removeTag($uid, $id, $tagId);
+			return ['note' => $this->items->note($uid, $id)];
+		});
+	}
+
+	/** Uploads an attachment (multipart field "file"); the editor then links it with :/id. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/resources')]
+	public function uploadResource(): JSONResponse {
+		$file = $this->request->getUploadedFile('file');
+		if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string)$file['tmp_name'])) {
+			return $this->error('The file could not be uploaded.', Http::STATUS_BAD_REQUEST);
+		}
+		if ((int)$file['size'] > self::MAX_ATTACHMENT_BYTES) {
+			return $this->error('The file is too large (maximum 100 MB).', Http::STATUS_BAD_REQUEST);
+		}
+		$content = (string)file_get_contents((string)$file['tmp_name']);
+		return $this->run(function (string $uid) use ($file, $content) {
+			$resource = $this->writer->uploadResource($uid, (string)$file['name'], (string)($file['type'] ?? ''), $content);
+			$this->resourceCache->put($uid, $resource['id'], $content);
+			return ['resource' => $resource];
+		});
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/folders/{id}/trash', requirements: ['id' => '[a-f0-9]{32}'])]
+	public function trashFolder(string $id): JSONResponse {
+		return $this->run(function (string $uid) use ($id) {
+			$this->writer->trashFolder($uid, $id);
+			return ['id' => $id];
+		});
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/folders/{id}/restore', requirements: ['id' => '[a-f0-9]{32}'])]
+	public function restoreFolder(string $id): JSONResponse {
+		return $this->run(function (string $uid) use ($id) {
+			$this->writer->restoreFolder($uid, $id);
+			return ['id' => $id];
+		});
 	}
 
 	#[NoAdminRequired]

@@ -108,6 +108,8 @@ class NotesController extends Controller {
 		return $this->json([
 			'folders' => $this->items->folders($userId),
 			'tags' => $this->items->tags($userId),
+			'allTags' => $this->items->allTags($userId),
+			'trashedFolders' => $this->items->trashedFolders($userId),
 		]);
 	}
 

@@ -166,6 +166,202 @@ class WriteService {
 		});
 	}
 
+	/** Adds a tag to a note; creates the tag if no tag with this title exists (Tag.addNoteTagByTitle). */
+	public function addTag(string $userId, string $noteId, string $title): void {
+		$this->requireId($noteId);
+		$title = $this->cleanTitle($title);
+		if ($title === '') {
+			throw new WriteException('A tag needs a name.');
+		}
+		$note = $this->items->find($userId, $noteId);
+		if ($note === null || (int)$note['item_type'] !== ItemParser::TYPE_NOTE) {
+			throw new WriteException('Note not found.', 404);
+		}
+		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $noteId, $title) {
+			$now = $this->now();
+			$tag = $this->items->findTagByTitle($userId, $title);
+			if ($tag === null) {
+				$item = $this->serializer->newItem(ItemParser::TYPE_TAG, [
+					'id' => $this->newId(), 'title' => $title,
+					'created_time' => $now, 'updated_time' => $now, 'user_created_time' => $now, 'user_updated_time' => $now,
+				]);
+				$this->upload($userId, $c, $item);
+				$tag = ['id' => $item['id']];
+			}
+			if ($this->items->noteTagIds($userId, $noteId, $tag['id']) !== []) {
+				return;
+			}
+			$this->upload($userId, $c, $this->serializer->newItem(ItemParser::TYPE_NOTE_TAG, [
+				'id' => $this->newId(), 'note_id' => $noteId, 'tag_id' => $tag['id'],
+				'created_time' => $now, 'updated_time' => $now, 'user_created_time' => $now, 'user_updated_time' => $now,
+			]));
+		});
+	}
+
+	/** Removes a tag from a note (Tag.removeNote); the tag itself stays. */
+	public function removeTag(string $userId, string $noteId, string $tagId): void {
+		$this->requireId($noteId);
+		$this->requireId($tagId);
+		$ids = $this->items->noteTagIds($userId, $noteId, $tagId);
+		if ($ids === []) {
+			return;
+		}
+		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $ids) {
+			foreach ($ids as $id) {
+				$this->deleteRemote($userId, $c, $id);
+			}
+		});
+	}
+
+	/**
+	 * Uploads an attachment (blob first, then its metadata, like the Synchronizer).
+	 * @return array{id: string, title: string, mime: string, size: int, fileExtension: string}
+	 */
+	public function uploadResource(string $userId, string $fileName, string $mime, string $content): array {
+		$fileName = trim(preg_replace('/[\x00-\x1f\/\\\\]+/', '_', $fileName) ?? '');
+		if ($fileName === '') {
+			$fileName = 'attachment';
+		}
+		$ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+		if (!preg_match('/^[a-z0-9]{1,10}$/', $ext)) {
+			$ext = '';
+		}
+		if (!preg_match('#^[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*$#i', $mime)) {
+			$mime = 'application/octet-stream';
+		}
+		$now = $this->now();
+		$item = $this->serializer->newItem(ItemParser::TYPE_RESOURCE, [
+			'id' => $this->newId(), 'title' => $fileName, 'mime' => strtolower($mime), 'file_extension' => $ext,
+			'size' => strlen($content), 'blob_updated_time' => $now, 'ocr_status' => 0, 'ocr_driver_id' => 1,
+			'created_time' => $now, 'updated_time' => $now, 'user_created_time' => $now, 'user_updated_time' => $now,
+		]);
+		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $item, $content) {
+			$this->clients->withRetry($userId, $c, fn (JoplinServerClient $cl) => $cl->putItemContent('.resource/' . $item['id'], $content));
+			$this->upload($userId, $c, $item);
+		});
+		return [
+			'id' => $item['id'], 'title' => $fileName, 'mime' => $item['mime'], 'size' => strlen($content),
+			'fileExtension' => $ext, 'updatedTime' => $now,
+		];
+	}
+
+	/** Moves a notebook with all its notes and notebooks to the trash (Folder.batchDelete toTrash). */
+	public function trashFolder(string $userId, string $folderId): void {
+		$this->requireFolder($userId, $folderId);
+		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $folderId) {
+			$now = $this->now();
+			$walk = function (string $id) use (&$walk, $userId, $c, $now) {
+				foreach ($this->items->children($userId, $id) as $child) {
+					if ($child['type'] === ItemParser::TYPE_FOLDER) {
+						$walk($child['id']);
+					}
+					if ($child['deletedTime'] === 0) {
+						$this->setDeleted($userId, $c, $child['id'], $now);
+					}
+				}
+			};
+			$walk($folderId);
+			$this->setDeleted($userId, $c, $folderId, $now);
+		});
+	}
+
+	/** Restores a notebook and everything in it that is in the trash, plus the notebooks above it. */
+	public function restoreFolder(string $userId, string $folderId): void {
+		$this->requireId($folderId);
+		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $folderId) {
+			$this->restoreParents($userId, $c, $folderId, true);
+			$walk = function (string $id) use (&$walk, $userId, $c) {
+				foreach ($this->items->children($userId, $id) as $child) {
+					if ($child['deletedTime'] > 0) {
+						$this->setDeleted($userId, $c, $child['id'], 0);
+					}
+					if ($child['type'] === ItemParser::TYPE_FOLDER) {
+						$walk($child['id']);
+					}
+				}
+			};
+			$walk($folderId);
+		});
+	}
+
+	/** Restores a note from the trash, and the notebooks it is in if they are in the trash too. */
+	public function restoreNote(string $userId, string $noteId): array {
+		$this->requireId($noteId);
+		$note = $this->items->find($userId, $noteId);
+		if ($note === null || (int)$note['item_type'] !== ItemParser::TYPE_NOTE) {
+			throw new WriteException('Note not found.', 404);
+		}
+		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $noteId, $note) {
+			$this->restoreParents($userId, $c, (string)$note['parent_id'], true);
+			$this->setDeleted($userId, $c, $noteId, 0);
+		});
+		return ['id' => $noteId, 'conflictId' => ''];
+	}
+
+	/** Deletes a note from the trash for good, with its tag links (attachments stay, like in Joplin). */
+	public function deleteNotePermanently(string $userId, string $noteId): void {
+		$this->requireId($noteId);
+		$note = $this->items->find($userId, $noteId);
+		if ($note === null || (int)$note['item_type'] !== ItemParser::TYPE_NOTE) {
+			throw new WriteException('Note not found.', 404);
+		}
+		if ((int)$note['deleted_time'] === 0) {
+			throw new WriteException('Only notes in the trash can be deleted permanently.');
+		}
+		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $noteId) {
+			foreach ($this->items->noteTagIds($userId, $noteId) as $id) {
+				$this->deleteRemote($userId, $c, $id);
+			}
+			$this->deleteRemote($userId, $c, $noteId);
+		});
+	}
+
+	/** Sets deleted_time of a note or notebook, based on the current remote version. */
+	private function setDeleted(string $userId, JoplinServerClient $c, string $id, int $deletedTime): void {
+		$raw = $this->clients->withRetry($userId, $c, fn (JoplinServerClient $cl) => $cl->getItemContent($id . '.md'));
+		if ($raw === null) {
+			$this->items->delete($userId, $id);
+			return;
+		}
+		$item = $this->parser->parse($raw);
+		if (!empty($item['encryption_applied']) || !in_array((int)$item['type_'], [ItemParser::TYPE_NOTE, ItemParser::TYPE_FOLDER], true)) {
+			throw new WriteException('An item cannot be changed (encrypted or unexpected type).', 409);
+		}
+		if ((int)($item['deleted_time'] ?? 0) === $deletedTime || ($deletedTime > 0 && (int)($item['deleted_time'] ?? 0) > 0)) {
+			$this->items->upsert($userId, $item);
+			return;
+		}
+		$now = max($this->now(), (int)$item['updated_time'] + 1);
+		$item['deleted_time'] = $deletedTime;
+		$item['updated_time'] = $now;
+		$item['user_updated_time'] = $now;
+		$this->upload($userId, $c, $item);
+	}
+
+	/** Restores the notebook $folderId (if $includeSelf) and all notebooks above it that are in the trash. */
+	private function restoreParents(string $userId, JoplinServerClient $c, string $folderId, bool $includeSelf): void {
+		$seen = [];
+		$id = $folderId;
+		$first = true;
+		while ($id !== '' && !isset($seen[$id])) {
+			$seen[$id] = true;
+			$row = $this->items->find($userId, $id);
+			if ($row === null || (int)$row['item_type'] !== ItemParser::TYPE_FOLDER) {
+				break;
+			}
+			if ((int)$row['deleted_time'] > 0 && ($includeSelf || !$first)) {
+				$this->setDeleted($userId, $c, $id, 0);
+			}
+			$first = false;
+			$id = (string)$row['parent_id'];
+		}
+	}
+
+	private function deleteRemote(string $userId, JoplinServerClient $c, string $id): void {
+		$this->clients->withRetry($userId, $c, fn (JoplinServerClient $cl) => $cl->deleteItem($id . '.md'));
+		$this->items->delete($userId, $id);
+	}
+
 	/**
 	 * Runs $fn while holding a Joplin sync lock. Writes take a few requests, far below the
 	 * lock lifetime of 3 minutes, so the lock is not refreshed.
@@ -214,7 +410,8 @@ class WriteService {
 		$content = $this->serializer->serialize($item);
 		// Never upload something Joplin could not read back.
 		$check = $this->parser->parse($content);
-		if ($check['id'] !== $item['id'] || ($check['body'] ?? null) !== ($item['body'] ?? null) || $check['title'] !== $item['title']) {
+		if ($check['id'] !== $item['id'] || ($check['body'] ?? null) !== ($item['body'] ?? null)
+			|| ($check['title'] ?? '') !== ($item['title'] ?? '')) {
 			throw new WriteException('Internal error: the note could not be encoded for Joplin.', 500);
 		}
 		$this->clients->withRetry($userId, $client, fn (JoplinServerClient $c) => $c->putItemContent($item['id'] . '.md', $content));

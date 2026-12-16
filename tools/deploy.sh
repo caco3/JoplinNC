@@ -13,7 +13,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 rsync -rlt --delete --chmod=D755,F644 \
 	--exclude '.git' --exclude '.github' --exclude 'node_modules' --exclude 'src' \
-	--exclude 'tests' --exclude 'tools' --exclude '*.md' --exclude 'package*.json' --exclude '*.map' --exclude 'vite.config.js' \
+	--exclude 'tests' --exclude 'tools' --exclude 'docs' --exclude '*.md' --exclude 'package*.json' --exclude '*.map' --exclude 'vite.config.js' \
 	"$ROOT/" "$HOST:$NC_DIR/apps/$APP_ID/"
 
 ssh "$HOST" "cd $NC_DIR && php -d memory_limit=512M occ app:enable $APP_ID && php -d memory_limit=512M occ upgrade --no-interaction | tail -3 && php -d memory_limit=512M occ app:list --enabled | grep -A0 ' $APP_ID:'"

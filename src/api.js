@@ -29,6 +29,16 @@ export const api = {
 	restoreNote: (id) => call('post', '/api/notes/' + id + '/restore'),
 	createFolder: (title, parentId = '') => call('post', '/api/folders', { title, parentId }),
 	renameFolder: (id, title) => call('put', '/api/folders/' + id, { title }),
+	trashFolder: (id) => call('post', '/api/folders/' + id + '/trash'),
+	restoreFolder: (id) => call('post', '/api/folders/' + id + '/restore'),
+	deleteNote: (id) => call('delete', '/api/notes/' + id),
+	addTag: (id, title) => call('post', '/api/notes/' + id + '/tags', { title }),
+	removeTag: (id, tagId) => call('delete', '/api/notes/' + id + '/tags/' + tagId),
+	uploadResource(file) {
+		const form = new FormData()
+		form.append('file', file, file.name || 'pasted-file')
+		return call('post', '/api/resources', form)
+	},
 	connection: () => call('get', '/api/connection'),
 	saveConnection: (data) => call('post', '/api/connection', data),
 	testConnection: () => call('post', '/api/connection/test'),

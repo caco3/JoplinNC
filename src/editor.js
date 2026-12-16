@@ -36,8 +36,9 @@ const theme = EditorView.theme({
  * @param {string} doc initial text
  * @param {(text: string) => void} onChange called after every change
  * @param {string} placeholderText shown while empty
+ * @param {(files: File[]) => void} onFiles called with files pasted or dropped into the editor
  */
-export function createEditor(parent, doc, onChange, placeholderText) {
+export function createEditor(parent, doc, onChange, placeholderText, onFiles = () => {}) {
 	const view = new EditorView({
 		parent,
 		state: EditorState.create({
@@ -53,6 +54,24 @@ export function createEditor(parent, doc, onChange, placeholderText) {
 				keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
 				placeholder(placeholderText),
 				theme,
+				EditorView.domEventHandlers({
+					paste(event) {
+						const files = [...(event.clipboardData?.files || [])]
+						if (!files.length) return false
+						event.preventDefault()
+						onFiles(files)
+						return true
+					},
+					drop(event, view) {
+						const files = [...(event.dataTransfer?.files || [])]
+						if (!files.length) return false
+						event.preventDefault()
+						const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
+						if (pos !== null) view.dispatch({ selection: { anchor: pos } })
+						onFiles(files)
+						return true
+					},
+				}),
 				EditorView.updateListener.of((update) => {
 					if (update.docChanged) onChange(update.state.doc.toString())
 				}),
@@ -61,6 +80,11 @@ export function createEditor(parent, doc, onChange, placeholderText) {
 	})
 	return {
 		getText: () => view.state.doc.toString(),
+		/** Inserts text at the cursor (replacing the selection). */
+		insert(text) {
+			view.dispatch(view.state.replaceSelection(text))
+			view.focus()
+		},
 		focus: () => view.focus(),
 		destroy: () => view.destroy(),
 	}

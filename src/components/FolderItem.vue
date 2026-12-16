@@ -13,6 +13,14 @@
 			<span v-if="folder.icon" class="folder-emoji">{{ folder.icon }}</span>
 			<NcIconSvgWrapper v-else :path="mdiFolderOutline" />
 		</template>
+		<template #actions>
+			<NcActionButton :close-after-click="true" @click="$emit('trash', folder.id)">
+				<template #icon>
+					<NcIconSvgWrapper :path="mdiDeleteOutline" />
+				</template>
+				{{ t('Move to trash') }}
+			</NcActionButton>
+		</template>
 		<template #counter>
 			<NcCounterBubble v-if="folder.noteCount" :count="folder.noteCount" />
 		</template>
@@ -24,13 +32,15 @@
 				:selected="selected"
 				:expand="expand"
 				@select="$emit('select', $event)"
-				@rename="(id, name) => $emit('rename', id, name)" />
+				@rename="(id, name) => $emit('rename', id, name)"
+				@trash="$emit('trash', $event)" />
 		</template>
 	</NcAppNavigationItem>
 </template>
 
 <script>
-import { mdiFolderOutline } from '@mdi/js'
+import { mdiDeleteOutline, mdiFolderOutline } from '@mdi/js'
+import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
 import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
@@ -38,7 +48,7 @@ import { t } from '../util.js'
 
 export default {
 	name: 'FolderItem',
-	components: { NcAppNavigationItem, NcCounterBubble, NcIconSvgWrapper },
+	components: { NcActionButton, NcAppNavigationItem, NcCounterBubble, NcIconSvgWrapper },
 	props: {
 		folder: { type: Object, required: true },
 		all: { type: Array, required: true },
@@ -46,9 +56,9 @@ export default {
 		/** Ids of notebooks that must be expanded (ancestors of the selection). */
 		expand: { type: Set, default: () => new Set() },
 	},
-	emits: ['select', 'rename'],
+	emits: ['select', 'rename', 'trash'],
 	data() {
-		return { open: this.expand.has(this.folder.id), mdiFolderOutline }
+		return { open: this.expand.has(this.folder.id), mdiDeleteOutline, mdiFolderOutline }
 	},
 	watch: {
 		expand(ids) {

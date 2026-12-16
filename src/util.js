@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { translate } from '@nextcloud/l10n'
+import { getCanonicalLocale, translate } from '@nextcloud/l10n'
+
+/** Dates follow the Nextcloud user's language, not the browser's. */
+const LOCALE = getCanonicalLocale()
 
 export const t = (text, vars) => translate('joplinnc', text, vars)
 
@@ -8,13 +11,13 @@ export function formatDate(ms) {
 	const d = new Date(ms)
 	const now = new Date()
 	if (d.toDateString() === now.toDateString()) {
-		return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+		return d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })
 	}
-	return d.toLocaleDateString(undefined, { year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric', month: 'short', day: 'numeric' })
+	return d.toLocaleDateString(LOCALE, { year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric', month: 'short', day: 'numeric' })
 }
 
 export function formatDateTime(ms) {
-	return ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''
+	return ms ? new Date(ms).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' }) : ''
 }
 
 export function formatRelative(seconds) {

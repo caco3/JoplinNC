@@ -21,7 +21,8 @@
 					:selected="selection.kind === 'folder' ? selection.id : ''"
 					:expand="expandedFolders"
 					@select="select({ kind: 'folder', id: $event })"
-					@rename="renameFolder" />
+					@rename="renameFolder"
+					@trash="trashFolder" />
 				<NcAppNavigationNewItem v-if="state.configured"
 					:name="t('New notebook')"
 					:edit-placeholder="t('Notebook name')"
@@ -46,7 +47,7 @@
 						</template>
 					</NcAppNavigationItem>
 				</template>
-				<template v-if="state.counts.conflicts || state.counts.trash">
+				<template v-if="state.counts.conflicts || state.counts.trash || trashedFolders.length">
 					<NcAppNavigationSpacer />
 					<NcAppNavigationItem v-if="state.counts.conflicts"
 						:name="t('Conflicts')"
@@ -59,7 +60,7 @@
 							<NcCounterBubble :count="state.counts.conflicts" />
 						</template>
 					</NcAppNavigationItem>
-					<NcAppNavigationItem v-if="state.counts.trash"
+					<NcAppNavigationItem v-if="state.counts.trash || trashedFolders.length"
 						:name="t('Trash')"
 						:active="selection.kind === 'trash'"
 						@click.prevent="select({ kind: 'trash', id: '' })">
@@ -67,7 +68,7 @@
 							<NcIconSvgWrapper :path="mdiDeleteOutline" />
 						</template>
 						<template #counter>
-							<NcCounterBubble :count="state.counts.trash" />
+							<NcCounterBubble v-if="state.counts.trash" :count="state.counts.trash" />
 						</template>
 					</NcAppNavigationItem>
 				</template>
@@ -116,6 +117,8 @@
 					:href-for="noteHref"
 					:can-create="!!createTarget"
 					@create="createNote"
+					:trashed-folders="selection.kind === 'trash' ? trashedFolders : []"
+					@restore-folder="restoreFolder"
 					@select="openNote"
 					@update:settings="saveSettings"
 					@retry="sync"
@@ -152,6 +155,10 @@
 				@move="openMoveDialog"
 				@trash="trashNote"
 				@restore="restoreNote"
+				@delete="deleteNote"
+				:all-tags="allTags"
+				@add-tag="addTag"
+				@remove-tag="removeTag"
 				@open-note="openNote"
 				@select-tag="select({ kind: 'tag', id: $event })"
 				@select-folder="select({ kind: 'folder', id: $event })" />
@@ -247,6 +254,8 @@ export default {
 			settings: { sort: 'updated', order: '', showCompleted: true, todosOnTop: true },
 			folders: [],
 			tags: [],
+			allTags: [],
+			trashedFolders: [],
 			selection: { kind: 'all', id: '' },
 			query: '',
 			notes: [],
@@ -363,10 +372,12 @@ export default {
 		if (this.state.configured) this.sync()
 		window.addEventListener('focus', this.onFocus)
 		window.addEventListener('popstate', this.onPopState)
+		window.addEventListener('hashchange', this.onPopState)
 	},
 	beforeUnmount() {
 		window.removeEventListener('focus', this.onFocus)
 		window.removeEventListener('popstate', this.onPopState)
+		window.removeEventListener('hashchange', this.onPopState)
 	},
 	methods: {
 		t,
@@ -392,6 +403,8 @@ export default {
 			const data = await api.folders()
 			this.folders = data.folders
 			this.tags = data.tags
+			this.allTags = data.allTags || []
+			this.trashedFolders = data.trashedFolders || []
 		},
 		async loadNotes() {
 			const request = ++this.notesRequest
@@ -603,6 +616,35 @@ export default {
 			this.editing = false
 			this.message = { type: 'error', text: t('This note was deleted in another Joplin app.') }
 			this.reloadAfterWrite()
+		},
+		async deleteNote() {
+			const note = this.note
+			if (!note || !window.confirm(t('Delete "{title}" permanently? This cannot be undone.', { title: note.title || t('Untitled') }))) return
+			const result = await this.write(() => api.deleteNote(note.id), t('The note was deleted permanently.'))
+			if (result && this.selectedNoteId === note.id) {
+				this.selectedNoteId = ''
+				this.note = null
+				this.writeHash(true)
+			}
+		},
+		async addTag(title) {
+			const id = this.note?.id
+			const result = await this.write(() => api.addTag(id, title))
+			if (result?.note && this.selectedNoteId === id) this.note = result.note
+		},
+		async removeTag(tagId) {
+			const id = this.note?.id
+			const result = await this.write(() => api.removeTag(id, tagId))
+			if (result?.note && this.selectedNoteId === id) this.note = result.note
+		},
+		async trashFolder(id) {
+			const folder = this.folders.find((f) => f.id === id)
+			if (!folder || !window.confirm(t('Move the notebook "{title}" with all its notes to the trash?', { title: folder.title }))) return
+			const result = await this.write(() => api.trashFolder(id), t('The notebook was moved to the trash.'))
+			if (result && this.selection.kind === 'folder' && this.selection.id === id) this.select({ kind: 'trash', id: '' })
+		},
+		async restoreFolder(id) {
+			await this.write(() => api.restoreFolder(id), t('The notebook was restored.'))
 		},
 		async createFolder(title) {
 			this.creatingFolder = true

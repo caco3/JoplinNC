@@ -82,6 +82,18 @@
 				</NcButton>
 			</div>
 		</NcNoteCard>
+		<ul v-if="trashedFolders.length" class="note-list__trashed-folders" :aria-label="t('Notebooks in the trash')">
+			<li v-for="folder in trashedFolders" :key="folder.id">
+				<NcIconSvgWrapper :path="mdiFolderOutline" :size="18" />
+				<span class="note-list__trashed-name">{{ folder.title }}</span>
+				<NcButton variant="tertiary" @click="$emit('restore-folder', folder.id)">
+					<template #icon>
+						<NcIconSvgWrapper :path="mdiDeleteRestore" />
+					</template>
+					{{ t('Restore') }}
+				</NcButton>
+			</li>
+		</ul>
 		<NcLoadingIcon v-if="loading && !notes.length" class="note-list__loading" />
 		<NcEmptyContent v-else-if="!notes.length" :name="query ? t('No notes found') : t('No notes')">
 			<template #icon>
@@ -123,7 +135,7 @@
 <script>
 import {
 	mdiAlarm, mdiAlertOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiMagnify, mdiNoteTextOutline,
-	mdiPlus, mdiSortAscending, mdiSortDescending, mdiSortVariant,
+	mdiDeleteRestore, mdiFolderOutline, mdiPlus, mdiSortAscending, mdiSortDescending, mdiSortVariant,
 } from '@mdi/js'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActionCaption from '@nextcloud/vue/components/NcActionCaption'
@@ -162,12 +174,14 @@ export default {
 		hrefFor: { type: Function, default: () => '#' },
 		/** Show "New note" / "New to-do" (not in trash, conflicts or search results). */
 		canCreate: { type: Boolean, default: false },
+		/** Notebooks in the trash (shown in the Trash view, with Restore). */
+		trashedFolders: { type: Array, default: () => [] },
 	},
-	emits: ['select', 'update:query', 'update:settings', 'retry', 'connection', 'create'],
+	emits: ['select', 'update:query', 'update:settings', 'retry', 'connection', 'create', 'restore-folder'],
 	data() {
 		return {
 			mdiAlarm, mdiAlertOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiMagnify, mdiNoteTextOutline,
-			mdiPlus, mdiSortAscending, mdiSortDescending, mdiSortVariant,
+			mdiDeleteRestore, mdiFolderOutline, mdiPlus, mdiSortAscending, mdiSortDescending, mdiSortVariant,
 		}
 	},
 	computed: {
@@ -223,6 +237,9 @@ export default {
 .note-list__error-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .note-list__items { overflow-y: auto; flex: 1; padding: 0 4px 8px; }
 .note-list__loading { margin-top: 40px; }
+.note-list__trashed-folders { padding: 0 8px 8px 16px; border-bottom: 1px solid var(--color-border); margin-bottom: 4px; }
+.note-list__trashed-folders li { display: flex; align-items: center; gap: 8px; }
+.note-list__trashed-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note-list__due { display: inline-flex; align-items: center; gap: 2px; }
 .note-list__due--overdue { color: var(--color-error-text, var(--color-error)); font-weight: bold; }
 .note-list__folder { color: var(--color-main-text); }

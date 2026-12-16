@@ -77,12 +77,20 @@
 								{{ t('Move to trash') }}
 							</NcActionButton>
 						</template>
-						<NcActionButton v-else :close-after-click="true" @click="$emit('restore')">
-							<template #icon>
-								<NcIconSvgWrapper :path="mdiDeleteRestore" />
-							</template>
-							{{ t('Restore') }}
-						</NcActionButton>
+						<template v-else>
+							<NcActionButton :close-after-click="true" @click="$emit('restore')">
+								<template #icon>
+									<NcIconSvgWrapper :path="mdiDeleteRestore" />
+								</template>
+								{{ t('Restore') }}
+							</NcActionButton>
+							<NcActionButton :close-after-click="true" @click="$emit('delete')">
+								<template #icon>
+									<NcIconSvgWrapper :path="mdiDeleteForeverOutline" />
+								</template>
+								{{ t('Delete permanently') }}
+							</NcActionButton>
+						</template>
 						<NcActionLink :href="noteLink" :close-after-click="true" target="_blank">
 							<template #icon>
 								<NcIconSvgWrapper :path="mdiOpenInNew" />
@@ -127,13 +135,40 @@
 						<NcIconSvgWrapper :path="mdiMapMarkerOutline" :size="16" inline />{{ t('Location') }}
 					</a>
 				</div>
-				<div v-if="note.tags.length" class="note-view__tags">
-					<button v-for="tag in note.tags"
-						:key="tag.id"
+				<div v-if="note.tags.length || !readonly" class="note-view__tags">
+					<span v-for="tag in note.tags" :key="tag.id" class="note-view__tag">
+						<button type="button" class="note-view__tag-name" @click="$emit('select-tag', tag.id)">
+							<NcIconSvgWrapper :path="mdiTagOutline" :size="14" inline />{{ tag.title }}
+						</button>
+						<button v-if="!readonly"
+							type="button"
+							class="note-view__tag-remove"
+							:disabled="busy"
+							:aria-label="t('Remove tag {tag}', { tag: tag.title })"
+							:title="t('Remove tag')"
+							@click="$emit('remove-tag', tag.id)">
+							<NcIconSvgWrapper :path="mdiClose" :size="14" />
+						</button>
+					</span>
+					<form v-if="!readonly && addingTag" class="note-view__tag-form" @submit.prevent="submitTag">
+						<input ref="tagInput"
+							v-model="newTag"
+							class="note-view__tag-input"
+							:list="'joplinnc-tags-' + note.id"
+							:placeholder="t('Tag name')"
+							:aria-label="t('Tag name')"
+							@keydown.esc="addingTag = false"
+							@blur="submitTag">
+						<datalist :id="'joplinnc-tags-' + note.id">
+							<option v-for="tag in tagSuggestions" :key="tag.id" :value="tag.title" />
+						</datalist>
+					</form>
+					<button v-else-if="!readonly"
 						type="button"
-						class="note-view__tag"
-						@click="$emit('select-tag', tag.id)">
-						<NcIconSvgWrapper :path="mdiTagOutline" :size="14" inline />{{ tag.title }}
+						class="note-view__tag note-view__tag--add"
+						:disabled="busy"
+						@click="startAddTag">
+						<NcIconSvgWrapper :path="mdiTagPlusOutline" :size="14" inline />{{ t('Add tag') }}
 					</button>
 				</div>
 				<NcNoteCard v-if="note.deletedTime"
@@ -189,7 +224,7 @@
 
 <script>
 import {
-	mdiAlarm, mdiAlarmOff, mdiDeleteOutline, mdiDeleteRestore, mdiFolderMoveOutline, mdiPencilOutline, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
+	mdiAlarm, mdiAlarmOff, mdiClose, mdiDeleteForeverOutline, mdiTagPlusOutline, mdiDeleteOutline, mdiDeleteRestore, mdiFolderMoveOutline, mdiPencilOutline, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
 	mdiChevronRight, mdiDownload, mdiFileDocumentOutline, mdiFileImageOutline, mdiFileMusicOutline,
 	mdiFileOutline, mdiFilePdfBox, mdiFileVideoOutline, mdiFolderOutline, mdiMapMarkerOutline, mdiNoteTextOutline,
 	mdiOpenInNew, mdiPaperclip, mdiTagOutline,
@@ -234,9 +269,11 @@ export default {
 		/** Result of the last change: { type: 'error' | 'warning' | 'success', text } */
 		message: { type: Object, default: null },
 		noteLink: { type: String, default: '#' },
+		/** All tags, for suggestions when adding one. */
+		allTags: { type: Array, default: () => [] },
 	},
 	emits: ['open-note', 'select-tag', 'select-folder', 'edit', 'done-editing', 'saved', 'conflict', 'deleted',
-		'update', 'move', 'trash', 'restore'],
+		'update', 'move', 'trash', 'restore', 'delete', 'add-tag', 'remove-tag'],
 	data() {
 		return {
 			html: '',
@@ -247,13 +284,19 @@ export default {
 			mdiAlarm, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
 			mdiChevronRight, mdiDownload, mdiFolderOutline, mdiMapMarkerOutline, mdiNoteTextOutline, mdiOpenInNew,
 			mdiPaperclip, mdiTagOutline, mdiAlarmOff, mdiDeleteOutline, mdiDeleteRestore, mdiFolderMoveOutline,
-			mdiPencilOutline,
+			mdiPencilOutline, mdiClose, mdiDeleteForeverOutline, mdiTagPlusOutline,
+			addingTag: false,
+			newTag: '',
 		}
 	},
 	computed: {
 		/** Notes in the trash and conflict copies are not edited here. */
 		readonly() {
 			return !!this.note?.deletedTime || !!this.note?.isConflict
+		},
+		tagSuggestions() {
+			const used = new Set((this.note?.tags || []).map((tag) => tag.id))
+			return this.allTags.filter((tag) => !used.has(tag.id))
 		},
 		attachments() {
 			return Object.values(this.note?.resources || {})
@@ -318,6 +361,18 @@ export default {
 				this.renderedId = note.id
 				this.rendering = false
 			}
+		},
+		async startAddTag() {
+			this.newTag = ''
+			this.addingTag = true
+			await this.$nextTick()
+			this.$refs.tagInput?.focus()
+		},
+		submitTag() {
+			const title = this.newTag.trim()
+			this.addingTag = false
+			this.newTag = ''
+			if (title) this.$emit('add-tag', title)
 		},
 		setDue() {
 			const ms = this.dueDraft ? new Date(this.dueDraft).getTime() : 0
@@ -435,11 +490,22 @@ export default {
 .note-view__due--overdue { color: var(--color-error-text, var(--color-error)); font-weight: bold; }
 .note-view__tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .note-view__tag {
-	display: inline-flex; align-items: center; gap: 3px; margin: 0; min-height: 0; padding: 0 8px;
+	display: inline-flex; align-items: center; margin: 0; min-height: 0; padding: 0;
 	border: 0; border-radius: var(--border-radius-pill); background: var(--color-background-dark);
-	color: var(--color-main-text); font-weight: normal; font-size: 13px; line-height: 22px; cursor: pointer;
+	color: var(--color-main-text); font-weight: normal; font-size: 13px; line-height: 22px;
 }
-.note-view__tag:hover, .note-view__tag:focus-visible { background: var(--color-background-darker); }
+.note-view__tag button, button.note-view__tag {
+	display: inline-flex !important; align-items: center; gap: 3px; margin: 0 !important; min-height: 0 !important; height: 24px !important;
+	border: 0; background: none; color: inherit; font: inherit; line-height: 24px; cursor: pointer; border-radius: var(--border-radius-pill);
+}
+.note-view__tag-name, button.note-view__tag { padding: 0 8px !important; }
+.note-view__tag-name:has(+ .note-view__tag-remove) { padding-right: 2px !important; }
+.note-view__tag-remove { padding: 0 6px 0 2px !important; color: var(--color-text-maxcontrast) !important; }
+.note-view__tag-remove :deep(.icon-vue) { min-width: 0 !important; min-height: 0 !important; }
+.note-view__tag button:hover, .note-view__tag button:focus-visible, button.note-view__tag:hover { background: var(--color-background-darker); }
+.note-view__tag--add { color: var(--color-text-maxcontrast); background: none; border: 1px dashed var(--color-border-dark); }
+.note-view__tag-form { display: inline-flex; }
+.note-view__tag-input { margin: 0; height: 24px; min-height: 0; font-size: 13px; padding: 0 8px; border-radius: var(--border-radius-pill); }
 .note-view__attachments-toggle {
 	display: inline-flex; align-items: center; gap: 3px; margin: 0; padding: 0 4px 0 0; min-height: 0;
 	border: 0; background: none; color: var(--color-text-maxcontrast); font-weight: normal; cursor: pointer;

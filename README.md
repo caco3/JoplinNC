@@ -6,6 +6,21 @@ JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcl
 
 > **Status:** early development. Reading works. Editing works and has been tested against a live Joplin Server, but is new. Keep backups.
 
+![Notebooks, note list and a note with an image and a checklist](docs/screenshots/overview.png)
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/editor.png" alt="Markdown editor with live preview"><br>Markdown editor with live preview</td>
+<td width="50%"><img src="docs/screenshots/search.png" alt="Search across all notes with highlighted matches"><br>Search across all notes, matches highlighted</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/todos.png" alt="To-dos with due dates, overdue in red"><br>To-dos with due dates</td>
+<td><img src="docs/screenshots/phone-list.png" width="45%" alt="Note list on a phone"> <img src="docs/screenshots/phone-note.png" width="45%" alt="A note on a phone"><br>On a phone</td>
+</tr>
+</table>
+
+<sub>Screenshots show invented demo notes.</sub>
+
 ## Features
 
 - Notebook tree, note list and note side by side, like the Joplin desktop app (one pane on phones)
@@ -13,24 +28,29 @@ JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcl
 - Search across all notes, with matches highlighted in the note
 - Sorting, to-dos with due dates, tags, Conflicts and Trash views
 - Markdown editor (CodeMirror) with live preview; saves automatically
-- Create notes, notebooks and to-dos; tick checklist items in the rendered note; move to another notebook, to the trash and back
+- Create notes, notebooks and to-dos; tick checklist items in the rendered note
+- Add and remove tags; attach files and images (button, paste or drag and drop)
+- Move notes to another notebook; move notes and whole notebooks to the trash and back; delete for good
 - Links to notebooks and notes work with reload, bookmarks, the back button and new tabs
 
 ## How it compares
 
-At the time of writing (December 2026), these are the ways to use Joplin notes in a browser. "Not checked" means we have not verified it; corrections are welcome.
+At the time of writing (December 2026), these are the ways to use Joplin notes in a browser.
 
-| | **JoplinNC** | **Official Joplin web app** | **Joplix** (Nextcloud app) | **Joplin desktop app streamed to the browser** (e.g. in a remote-desktop container) |
-|---|---|---|---|---|
-| What runs where | Joplin client runs on the Nextcloud server; browser shows the result | Full Joplin client runs in the browser | Nextcloud app (not checked in detail) | Desktop app runs on a server; browser shows a remote screen |
-| **First load on a new or public PC** | Instant: the server already has every note. Downloads about 220 KB of app code (compressed), plus about 500 KB when the first note is opened | Must first sync **all** notes into the browser before it is usable. Minutes for larger collections | Not checked | Instant once the remote session runs; needs a running desktop per user |
-| **Later loads** | Instant; the server syncs every 5 minutes, on page open and on demand (≈ 0.1 s when nothing changed) | Syncs changes since the last visit (if the browser still has the data) | Not checked | Instant |
-| **Notes left on the computer** | None: notes are never stored in the browser and responses are marked `no-store` | Full copy of all notes in the browser's storage until it is cleared | Not checked | None |
-| **Sync safety** | Uses Joplin's sync lock and makes conflict copies exactly like Joplin does, so no change is silently lost | Same as all Joplin apps (it *is* a Joplin app) | Ignores Joplin's sync locks (checked in version 2026.11.65) | Same as all Joplin apps |
-| **End-to-end encryption** | Not supported: E2EE must be off; writing is refused when E2EE is on | Supported (keys are entered in the browser) | Not supported | Supported |
-| **Where your notes are readable** | Joplin Server and the Nextcloud server (database) | Joplin Server and the browser | Joplin Server and the Nextcloud server (presumably) | Joplin Server and the streaming server |
-| **Login** | Nextcloud login (with Nextcloud's 2FA); the Joplin password stays on the server, encrypted | Joplin Server login in the browser | Nextcloud login | Login to the streaming service |
-| Layout | Desktop-like, three panes | Mobile app layout | Not checked | Exactly the desktop app |
+Rating: `+++` very good … `---` very poor · ⚠️ watch out · ❔ not checked by us (corrections welcome)
+
+| | **JoplinNC** | **Official Joplin web app** | **Joplix** (Nextcloud app) |
+|---|---|---|---|
+| What runs where | Joplin client on the Nextcloud server; the browser only shows the result | Full Joplin client in the browser | Nextcloud app ❔ |
+| **First load on a new or public PC** | `+++` Instant: the server already has every note. About 220 KB of app code (compressed), plus about 500 KB when the first note is opened | `---` ⚠️ Must first sync **all** notes into the browser before it can be used. Takes minutes for larger collections | ❔ |
+| **Later loads** | `+++` Instant. The server syncs every 5 minutes, when the page opens and on demand (≈ 0.1 s when nothing changed) | `+` Syncs the changes since the last visit, if the browser still has the data | ❔ |
+| **Notes left on the computer** | `+++` None: notes are never stored in the browser, and responses are marked `no-store` | `---` ⚠️ A full copy of all notes stays in the browser's storage until it is cleared | ❔ |
+| **Sync safety** | `+++` Uses Joplin's sync lock and makes conflict copies exactly like Joplin, so no change is silently lost | `+++` Same as all Joplin apps (it *is* a Joplin app) | `--` ⚠️ Ignores Joplin's sync locks (checked in version 2026.11.65) |
+| **End-to-end encryption** | `---` ⚠️ Not supported. E2EE must be off; writing is refused when it is on | `+++` Supported (keys are entered in the browser) | `---` Not supported |
+| **Where your notes are readable** | `-` ⚠️ Joplin Server **and** the Nextcloud server (database) | `-` Joplin Server and every browser that was used | `-` Joplin Server and the Nextcloud server ❔ |
+| **Login** | `++` Nextcloud login (with Nextcloud's 2FA); the Joplin password stays on the server, encrypted | `+` Joplin Server login in the browser | `++` Nextcloud login |
+| **Layout** | `++` Desktop-like, three panes | `-` Mobile app layout | ❔ |
+| **Editing** | `++` Markdown editor with live preview | `+++` Joplin's own editors | ❔ |
 
 ### Security notes
 
@@ -44,6 +64,7 @@ At the time of writing (December 2026), these are the ways to use Joplin notes i
 - Nextcloud 33–35, PHP 8.2+
 - A Joplin Server that the Nextcloud server can reach (Joplin sync data version 3, i.e. Joplin 2.x and later)
 - End-to-end encryption in Joplin must be **off**
+- If the Joplin Server is on a local network address (e.g. `192.168.x.x`), the Nextcloud admin must allow that: `occ config:system:set allow_local_remote_servers --value true --type boolean`. Nextcloud blocks such connections by default to protect against server-side request forgery.
 
 Planned: WebDAV sync targets (for people without a Joplin Server), and Joplin sync folders stored in the same Nextcloud.
 

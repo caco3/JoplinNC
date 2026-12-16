@@ -27,6 +27,21 @@
 					</template>
 				</NcButton>
 			</div>
+			<input ref="file"
+				type="file"
+				multiple
+				hidden
+				@change="onPickFiles">
+			<NcButton variant="tertiary"
+				:aria-label="t('Attach file')"
+				:title="t('Attach file (or paste / drop it into the text)')"
+				:disabled="uploading > 0"
+				@click="$refs.file.click()">
+				<template #icon>
+					<NcLoadingIcon v-if="uploading > 0" :size="20" />
+					<NcIconSvgWrapper v-else :path="mdiPaperclip" />
+				</template>
+			</NcButton>
 			<NcButton variant="primary" @click="done">
 				{{ t('Done') }}
 			</NcButton>
@@ -51,7 +66,7 @@
 </template>
 
 <script>
-import { mdiEyeOutline, mdiPencilOutline, mdiViewSplitVertical } from '@mdi/js'
+import { mdiEyeOutline, mdiPaperclip, mdiPencilOutline, mdiViewSplitVertical } from '@mdi/js'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
@@ -90,7 +105,10 @@ export default {
 			layout: window.innerWidth > 1300 ? 'split' : 'editor',
 			previewHtml: '',
 			previewTimer: null,
-			mdiEyeOutline, mdiPencilOutline, mdiViewSplitVertical,
+			uploading: 0,
+			/** Attachments uploaded in this session, so the preview can show them before the next save. */
+			newResources: {},
+			mdiEyeOutline, mdiPaperclip, mdiPencilOutline, mdiViewSplitVertical,
 		}
 	},
 	computed: {
@@ -123,7 +141,7 @@ export default {
 		this.editor = createEditor(this.$refs.host, this.body, (text) => {
 			this.body = text
 			this.changed()
-		}, t('Write your note in Markdown…'))
+		}, t('Write your note in Markdown…'), (files) => this.upload(files))
 		if (this.note.title) {
 			this.editor.focus()
 		} else {
@@ -184,6 +202,30 @@ export default {
 				if (e.status === 404) this.$emit('deleted')
 			}
 		},
+		onPickFiles(event) {
+			this.upload([...event.target.files])
+			event.target.value = ''
+		},
+		/** Uploads files to Joplin Server and inserts links to them at the cursor. */
+		async upload(files) {
+			for (const file of files) {
+				this.uploading++
+				this.errorText = ''
+				try {
+					const { resource } = await api.uploadResource(file)
+					this.newResources = { ...this.newResources, [resource.id]: resource }
+					const name = (resource.title || 'file').replace(/[[\]]/g, '')
+					const link = resource.mime.startsWith('image/')
+						? `![${name}](:/${resource.id})`
+						: `[${name}](:/${resource.id})`
+					this.editor?.insert(link + '\n')
+				} catch (e) {
+					this.errorText = t('Could not upload {name}: {error}', { name: file.name, error: e.message })
+				} finally {
+					this.uploading--
+				}
+			}
+		},
 		async done() {
 			await this.save()
 			if (!this.dirty) this.$emit('done')
@@ -193,7 +235,8 @@ export default {
 			clearTimeout(this.previewTimer)
 			this.previewTimer = setTimeout(async () => {
 				const { nextcloudTheme, renderNote } = await import('../renderer.js')
-				this.previewHtml = await renderNote({ ...this.note, title: this.title, body: this.body }, nextcloudTheme())
+				const resources = { ...(this.note.resources || {}), ...this.newResources }
+				this.previewHtml = await renderNote({ ...this.note, title: this.title, body: this.body, resources }, nextcloudTheme())
 			}, now ? 0 : PREVIEW_DELAY_MS)
 		},
 		onBeforeUnload(event) {

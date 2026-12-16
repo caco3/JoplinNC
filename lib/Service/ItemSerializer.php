@@ -30,6 +30,12 @@ class ItemSerializer {
 			'id', 'created_time', 'updated_time', 'user_created_time', 'user_updated_time', 'encryption_cipher_text',
 			'encryption_applied', 'parent_id', 'is_shared', 'share_id', 'master_key_id', 'icon', 'user_data', 'deleted_time',
 		],
+		ItemParser::TYPE_RESOURCE => [
+			'id', 'mime', 'filename', 'created_time', 'updated_time', 'user_created_time', 'user_updated_time',
+			'file_extension', 'encryption_cipher_text', 'encryption_applied', 'encryption_blob_encrypted', 'size',
+			'is_shared', 'share_id', 'master_key_id', 'user_data', 'blob_updated_time', 'ocr_text', 'ocr_details',
+			'ocr_status', 'ocr_error', 'ocr_driver_id', 'is_locked',
+		],
 		ItemParser::TYPE_TAG => [
 			'id', 'created_time', 'updated_time', 'user_created_time', 'user_updated_time', 'encryption_cipher_text',
 			'encryption_applied', 'is_shared', 'parent_id', 'user_data',
@@ -90,7 +96,8 @@ class ItemSerializer {
 		foreach ($values as $key => $value) {
 			$item[$key] = $value;
 		}
-		foreach (['is_conflict', 'is_todo', 'todo_due', 'todo_completed', 'encryption_applied', 'is_shared', 'deleted_time', 'order'] as $intField) {
+		foreach (['is_conflict', 'is_todo', 'todo_due', 'todo_completed', 'encryption_applied', 'is_shared', 'deleted_time', 'order',
+			'encryption_blob_encrypted', 'size', 'blob_updated_time', 'ocr_status'] as $intField) {
 			if (array_key_exists($intField, $item) && $item[$intField] === '') {
 				$item[$intField] = 0;
 			}
