@@ -41,7 +41,7 @@ At the time of writing (December 2026), these are the ways to use Joplin notes i
 
 | | **JoplinNC** | **Official Joplin web app** | **Joplix** (Nextcloud app) |
 |---|---|---|---|
-| What runs where | Joplin client on the Nextcloud server; the browser only shows the result | Full Joplin client (the mobile app) in the browser | Nextcloud app ❔ |
+| **What runs where** | ✅ Joplin client on the Nextcloud server; the browser only shows the result | ⚠️ Full Joplin client (the mobile app) in the browser, with all notes | ❔ Nextcloud app |
 | **What you need** | ⚠️ A Nextcloud plus a Joplin Server (WebDAV is planned) | ⚠️ A paid Joplin Cloud plan (hosted at app.joplincloud.com), or a self-hosted copy of the web app (static files served over HTTPS with cross-origin isolation headers; not officially documented) | ⚠️ A Nextcloud ❔ |
 | **First load on a new or public PC** | ✅ Instant: the server already has every note. About 220 KB of app code (compressed), plus about 500 KB when the first note is opened | ❌ Must first sync **all** notes into the browser before it can be used. Takes minutes for larger collections | ❔ |
 | **Later loads** | ✅ Instant. The server syncs every 5 minutes, when the page opens and on demand (≈ 0.1 s when nothing changed) | ✅ Syncs the changes since the last visit, if the browser still has the data | ❔ |
