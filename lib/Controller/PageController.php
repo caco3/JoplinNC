@@ -25,7 +25,6 @@ class PageController extends Controller {
 	#[FrontpageRoute(verb: 'GET', url: '/')]
 	public function index(): TemplateResponse {
 		Util::addScript(Application::APP_ID, 'joplinnc-main');
-		Util::addStyle(Application::APP_ID, 'joplinnc-main');
 		return new TemplateResponse(Application::APP_ID, 'main');
 	}
 }

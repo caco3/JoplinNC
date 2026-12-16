@@ -1,0 +1,179 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\JoplinNC\Service;
+
+use OCA\JoplinNC\AppInfo\Application;
+use OCA\JoplinNC\Db\ItemRepository;
+use OCP\Config\IUserConfig;
+use OCP\Lock\ILockingProvider;
+use OCP\Lock\LockedException;
+use Psr\Log\LoggerInterface;
+
+/**
+ * Read-only sync from Joplin Server into the local item cache.
+ *
+ * Follows Joplin's Synchronizer for the "remote → local" step: walk the
+ * delta API from the stored cursor, fetch every changed item and apply
+ * deletions. The cursor is saved after each page, so an interrupted sync
+ * continues where it stopped.
+ */
+class SyncService {
+	private const LOCK_PREFIX = 'joplinnc/sync/';
+
+	public function __construct(
+		private ClientFactory $clients,
+		private ItemRepository $items,
+		private ItemParser $parser,
+		private ResourceCache $resourceCache,
+		private IUserConfig $userConfig,
+		private ILockingProvider $locking,
+		private LoggerInterface $logger,
+	) {
+	}
+
+	/**
+	 * @param float|null $maxSeconds stop after the page during which this time ran out
+	 * @return array{done: bool, changed: int, error: string, busy: bool}
+	 */
+	public function sync(string $userId, ?float $maxSeconds = null): array {
+		$lock = self::LOCK_PREFIX . $userId;
+		try {
+			$this->locking->acquireLock($lock, ILockingProvider::LOCK_EXCLUSIVE);
+		} catch (LockedException) {
+			return ['done' => false, 'changed' => 0, 'error' => '', 'busy' => true];
+		}
+
+		$started = microtime(true);
+		$changed = 0;
+		$done = false;
+		try {
+			$client = $this->clients->forUser($userId);
+			$cursor = $this->getState($userId, 'cursor');
+
+			while (true) {
+				try {
+					$page = $this->clients->withRetry($userId, $client, fn (JoplinServerClient $c) => $c->delta($cursor === '' ? null : $cursor));
+				} catch (JoplinServerException $e) {
+					if ($e->getErrorCode() !== 'resyncRequired' || $cursor === '') {
+						throw $e;
+					}
+					// The server can no longer answer from this cursor: start over.
+					$this->logger->info('JoplinNC: resync required for ' . $userId);
+					$cursor = '';
+					continue;
+				}
+
+				$changed += $this->applyPage($userId, $client, $page['items']);
+				$cursor = $page['cursor'];
+				$this->setState($userId, 'cursor', $cursor);
+
+				if (!$page['has_more']) {
+					$done = true;
+					break;
+				}
+				if ($maxSeconds !== null && microtime(true) - $started > $maxSeconds) {
+					break;
+				}
+			}
+
+			$this->setState($userId, 'last_sync', (string)time());
+			if ($done) {
+				$this->setState($userId, 'last_success', (string)time());
+			}
+			$this->setState($userId, 'last_error', '');
+			return ['done' => $done, 'changed' => $changed, 'error' => '', 'busy' => false];
+		} catch (JoplinServerException $e) {
+			$this->setState($userId, 'last_sync', (string)time());
+			$this->setState($userId, 'last_error', $e->getMessage());
+			return ['done' => false, 'changed' => $changed, 'error' => $e->getMessage(), 'busy' => false];
+		} finally {
+			$this->locking->releaseLock($lock, ILockingProvider::LOCK_EXCLUSIVE);
+		}
+	}
+
+	/** Forget everything for this user (cache and cursor); the next sync starts from scratch. */
+	public function reset(string $userId): void {
+		$this->items->deleteAll($userId);
+		$this->resourceCache->clearUser($userId);
+		foreach (['cursor', 'last_sync', 'last_success', 'last_error'] as $key) {
+			$this->userConfig->deleteUserConfig($userId, Application::APP_ID, $key);
+		}
+	}
+
+	/** @return array{lastSync: int, lastSuccess: int, error: string, initialized: bool} */
+	public function state(string $userId): array {
+		return [
+			'lastSync' => (int)$this->getState($userId, 'last_sync'),
+			'lastSuccess' => (int)$this->getState($userId, 'last_success'),
+			'error' => $this->getState($userId, 'last_error'),
+			'initialized' => $this->getState($userId, 'last_success') !== '',
+		];
+	}
+
+	/**
+	 * @param list<array<string, mixed>> $deltaItems
+	 * @return int number of changed items
+	 */
+	private function applyPage(string $userId, JoplinServerClient $client, array $deltaItems): int {
+		// Only the last change per item matters within a page.
+		$latest = [];
+		foreach ($deltaItems as $d) {
+			$name = (string)($d['item_name'] ?? '');
+			if (!preg_match('/^([a-f0-9]{32})\.md$/i', $name, $m)) {
+				continue; // info.json, locks/, temp/, .resource/ blobs, …
+			}
+			$latest[strtolower($m[1])] = (int)($d['type'] ?? 0);
+		}
+
+		$changed = 0;
+		foreach ($latest as $id => $changeType) {
+			if ($changeType === 3) {
+				$this->forget($userId, $id);
+				$changed++;
+				continue;
+			}
+			$content = $this->clients->withRetry($userId, $client, fn (JoplinServerClient $c) => $c->getItemContent($id . '.md'));
+			if ($content === null) {
+				$this->forget($userId, $id); // deleted since the delta was produced
+				$changed++;
+				continue;
+			}
+			try {
+				$item = $this->parser->parse($content);
+			} catch (\InvalidArgumentException $e) {
+				$this->logger->warning('JoplinNC: skipping malformed item ' . $id . ': ' . $e->getMessage());
+				continue;
+			}
+			if (!empty($item['encryption_applied'])) {
+				$this->logger->warning('JoplinNC: skipping encrypted item ' . $id . ' (end-to-end encryption is not supported yet)');
+				continue;
+			}
+			if (!in_array($item['type_'], ItemParser::STORED_TYPES, true)) {
+				continue; // revisions, master keys, …
+			}
+			if ($item['type_'] === ItemParser::TYPE_RESOURCE) {
+				$this->resourceCache->invalidate($userId, $id);
+			}
+			$this->items->upsert($userId, $item);
+			$changed++;
+		}
+		return $changed;
+	}
+
+	private function forget(string $userId, string $id): void {
+		$this->items->delete($userId, $id);
+		$this->resourceCache->invalidate($userId, $id);
+	}
+
+	private function getState(string $userId, string $key): string {
+		return $this->userConfig->getValueString($userId, Application::APP_ID, $key, '', true);
+	}
+
+	private function setState(string $userId, string $key, string $value): void {
+		$this->userConfig->setValueString($userId, Application::APP_ID, $key, $value, true);
+	}
+}

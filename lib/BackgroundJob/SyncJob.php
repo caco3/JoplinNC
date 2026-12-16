@@ -1,0 +1,44 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\JoplinNC\BackgroundJob;
+
+use OCA\JoplinNC\AppInfo\Application;
+use OCA\JoplinNC\Service\SyncService;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\BackgroundJob\IJob;
+use OCP\BackgroundJob\TimedJob;
+use OCP\Config\IUserConfig;
+use Psr\Log\LoggerInterface;
+
+/**
+ * Syncs every configured user from Joplin Server, every 5 minutes.
+ */
+class SyncJob extends TimedJob {
+	public function __construct(
+		ITimeFactory $time,
+		private SyncService $sync,
+		private IUserConfig $userConfig,
+		private LoggerInterface $logger,
+	) {
+		parent::__construct($time);
+		$this->setInterval(5 * 60);
+		$this->setTimeSensitivity(IJob::TIME_SENSITIVE);
+	}
+
+	protected function run($argument): void {
+		$users = $this->userConfig->getValuesByUsers(Application::APP_ID, 'server_url');
+		foreach ($users as $userId => $url) {
+			if (!is_string($url) || $url === '') {
+				continue;
+			}
+			$result = $this->sync->sync((string)$userId, 240);
+			if ($result['error'] !== '') {
+				$this->logger->info('JoplinNC: sync for ' . $userId . ' failed: ' . $result['error']);
+			}
+		}
+	}
+}
