@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Deploy the app to a Nextcloud over SSH and enable it.
-# Usage: tools/deploy.sh [ssh-host] [nextcloud-dir]
-# The SSH host is required.
+# Usage: tools/deploy.sh <ssh-host> [nextcloud-dir]
+# The host can also be set with JOPLINNC_DEPLOY_HOST.
 set -euo pipefail
 
-HOST=${1:?Usage: tools/deploy.sh <ssh-host> [nextcloud-dir]}
+HOST=${1:-${JOPLINNC_DEPLOY_HOST:-}}
+if [ -z "$HOST" ]; then
+	echo "Usage: $0 <ssh-host> [nextcloud-dir]" >&2
+	exit 1
+fi
 NC_DIR=${2:-www/nextcloud}
 APP_ID=joplinnc
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
