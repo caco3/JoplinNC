@@ -70,7 +70,7 @@ At the time of writing (December 2026), these are the ways to use Joplin notes i
 ## Roadmap
 
 - [ ] **draw.io diagrams**: create and edit diagrams, compatible with the Joplin draw.io plugin (in progress)
-- [ ] **End-to-end encryption**: read and write encrypted notes. The master key would have to be unlocked on the Nextcloud server, so the trade-offs need care
+- [ ] **End-to-end encryption**: read and write encrypted notes. Notes stay encrypted in the Nextcloud database; the master password is asked for when the app is opened (like KeePassNC) and the unlocked key is kept only for that session, never stored. While unlocked, the Nextcloud server decrypts notes to show them, so the server must still be trusted during use. Search inside encrypted notes needs a solution
 - [ ] **WebDAV sync targets**, for people without a Joplin Server
 - [ ] **Joplin sync folder in the same Nextcloud**, read through Nextcloud's file API
 - [ ] Note history (Joplin revisions): view and restore older versions
