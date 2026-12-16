@@ -23,13 +23,22 @@ use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\DataDisplayResponse;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
+use OCP\Config\IUserConfig;
 use OCP\IRequest;
 use OCP\IUserSession;
 
 /**
- * Read-only access to the locally cached Joplin items (phase 1).
+ * Read-only access to the locally cached Joplin items.
  */
 class NotesController extends Controller {
+	/** List settings and their defaults; stored per user on the server, not in the browser. */
+	private const SETTINGS = [
+		'sort' => 'updated',
+		'order' => '',
+		'showCompleted' => true,
+		'todosOnTop' => true,
+	];
+
 	/** Seconds a sync triggered from the browser may run before it returns. */
 	private const INTERACTIVE_SYNC_SECONDS = 20;
 
@@ -41,6 +50,7 @@ class NotesController extends Controller {
 		private CredentialStore $credentials,
 		private ClientFactory $clients,
 		private ResourceCache $resourceCache,
+		private IUserConfig $userConfig,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -50,6 +60,26 @@ class NotesController extends Controller {
 	public function state(): JSONResponse {
 		$userId = $this->userId();
 		return $this->json($this->stateFor($userId));
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/settings')]
+	public function saveSettings(array $settings = []): JSONResponse {
+		$userId = $this->userId();
+		$clean = $this->settingsFor($userId);
+		foreach (self::SETTINGS as $key => $default) {
+			if (!array_key_exists($key, $settings)) {
+				continue;
+			}
+			$value = $settings[$key];
+			$clean[$key] = match ($key) {
+				'sort' => in_array($value, ['updated', 'created', 'title'], true) ? $value : $default,
+				'order' => in_array($value, ['', 'asc', 'desc'], true) ? $value : $default,
+				default => (bool)$value,
+			};
+		}
+		$this->userConfig->setValueString($userId, Application::APP_ID, 'settings', json_encode($clean), true);
+		return $this->json(['settings' => $clean]);
 	}
 
 	#[NoAdminRequired]
@@ -84,16 +114,33 @@ class NotesController extends Controller {
 	/**
 	 * @param string $folder notebook id ('' = all notes)
 	 * @param bool $sub include sub-notebooks
+	 * @param string $view 'notes', 'trash' or 'conflicts'
+	 * @param string $sort 'updated', 'created' or 'title'
+	 * @param string $order 'asc', 'desc' or '' for the default of the sort field
 	 */
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'GET', url: '/api/notes')]
-	public function notes(string $folder = '', bool $sub = false, string $tag = '', string $q = ''): JSONResponse {
+	public function notes(string $folder = '', bool $sub = false, string $tag = '', string $q = '',
+		string $view = 'notes', string $sort = 'updated', string $order = '',
+		bool $completed = true, bool $todosOnTop = false): JSONResponse {
 		$userId = $this->userId();
 		$folderIds = [];
 		if ($folder !== '') {
 			$folderIds = $sub ? $this->withSubFolders($userId, $folder) : [$folder];
 		}
-		return $this->json(['notes' => $this->items->notes($userId, $folderIds, $tag, mb_substr($q, 0, 200))]);
+		$filter = [
+			'folderIds' => $folderIds,
+			'tagId' => $tag,
+			'query' => mb_substr($q, 0, 200),
+			'view' => in_array($view, ['notes', 'trash', 'conflicts'], true) ? $view : 'notes',
+			'sort' => in_array($sort, ['updated', 'created', 'title'], true) ? $sort : 'updated',
+			'showCompleted' => $completed,
+			'todosOnTop' => $todosOnTop,
+		];
+		if ($order === 'asc' || $order === 'desc') {
+			$filter['desc'] = $order === 'desc';
+		}
+		return $this->json(['notes' => $this->items->notes($userId, $filter)]);
 	}
 
 	#[NoAdminRequired]
@@ -146,16 +193,25 @@ class NotesController extends Controller {
 
 	private function stateFor(string $userId): array {
 		$counts = $this->items->countByType($userId);
+		$notes = $this->items->noteCounts($userId);
 		return [
 			'configured' => $this->credentials->isConfigured($userId),
 			'sync' => $this->sync->state($userId),
+			'settings' => $this->settingsFor($userId),
 			'counts' => [
-				'notes' => $counts[ItemParser::TYPE_NOTE] ?? 0,
+				'notes' => $notes['notes'],
+				'trash' => $notes['trash'],
+				'conflicts' => $notes['conflicts'],
 				'folders' => $counts[ItemParser::TYPE_FOLDER] ?? 0,
 				'tags' => $counts[ItemParser::TYPE_TAG] ?? 0,
 				'resources' => $counts[ItemParser::TYPE_RESOURCE] ?? 0,
 			],
 		];
+	}
+
+	private function settingsFor(string $userId): array {
+		$stored = json_decode($this->userConfig->getValueString($userId, Application::APP_ID, 'settings', '', true), true);
+		return array_merge(self::SETTINGS, array_intersect_key(is_array($stored) ? $stored : [], self::SETTINGS));
 	}
 
 	/** @return list<string> the notebook and all notebooks below it */

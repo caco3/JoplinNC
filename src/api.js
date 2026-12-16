@@ -21,6 +21,7 @@ export const api = {
 	folders: () => call('get', '/api/folders'),
 	notes: (params) => call('get', '/api/notes', undefined, params),
 	note: (id) => call('get', '/api/notes/' + id),
+	saveSettings: (settings) => call('post', '/api/settings', { settings }),
 	connection: () => call('get', '/api/connection'),
 	saveConnection: (data) => call('post', '/api/connection', data),
 	testConnection: () => call('post', '/api/connection/test'),

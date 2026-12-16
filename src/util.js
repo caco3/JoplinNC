@@ -24,3 +24,20 @@ export function formatRelative(seconds) {
 	if (diff < 3600) return t('{n} min ago', { n: Math.round(diff / 60) })
 	return formatDateTime(seconds * 1000)
 }
+
+export function formatSize(bytes) {
+	if (!bytes) return ''
+	const units = ['B', 'KB', 'MB', 'GB']
+	let i = 0
+	let n = bytes
+	while (n >= 1024 && i < units.length - 1) {
+		n /= 1024
+		i++
+	}
+	return (i ? n.toFixed(n < 10 ? 1 : 0) : n) + ' ' + units[i]
+}
+
+/** True for an uncompleted to-do whose due date has passed. */
+export function isOverdue(note) {
+	return note.isTodo && !note.todoCompleted && note.todoDue > 0 && note.todoDue < Date.now()
+}

@@ -21,7 +21,7 @@ desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPD
 - No browser-side storage of notes (public-PC use case); API responses with notes: `Cache-Control: no-store`.
 - Target Nextcloud 33–35, PHP 8.2 (dev server runs PHP 8.3 on FreeBSD with NFS home and
   512 MB memory limit for `occ`: always `php -d memory_limit=512M occ …`).
-- Deploy with `tools/deploy.sh`.
+- Deploy with `tools/deploy.sh`. Bump the version in `appinfo/info.xml` for every deploy with frontend changes: Nextcloud derives the script cache-buster from it, so browsers keep the old bundle otherwise.
 
 ## Sync backends (planned)
 Keep Joplin-specific sync logic behind an interface so more backends can be added:

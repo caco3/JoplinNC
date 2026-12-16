@@ -158,18 +158,38 @@ class ItemRepository {
 	}
 
 	/**
-	 * Note list. $folderId '' = all notes; $tagId filters by tag; $query searches title and body.
-	 * @param list<string> $folderIds restrict to these notebooks (empty = all)
+	 * Note list.
+	 *
+	 * @param array{folderIds?: list<string>, tagId?: string, query?: string, view?: string,
+	 *              sort?: string, desc?: bool, showCompleted?: bool, todosOnTop?: bool} $filter
+	 *   folderIds: restrict to these notebooks (empty = all); view: 'notes' (default),
+	 *   'trash' or 'conflicts'; sort: 'updated' (default), 'created' or 'title'.
 	 */
-	public function notes(string $userId, array $folderIds, string $tagId, string $query, int $limit = 1000): array {
+	public function notes(string $userId, array $filter, int $limit = 1000): array {
+		$folderIds = $filter['folderIds'] ?? [];
+		$tagId = $filter['tagId'] ?? '';
+		$view = $filter['view'] ?? 'notes';
+		$sort = $filter['sort'] ?? 'updated';
+		$desc = $filter['desc'] ?? ($sort !== 'title');
+		$words = array_values(array_filter(preg_split('/\s+/', trim($filter['query'] ?? '')) ?: [], fn ($w) => $w !== ''));
+
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('item_id', 'parent_id', 'title', 'body', 'updated_time', 'user_updated_time', 'is_todo', 'todo_completed', 'todo_due', 'is_conflict')
+		$qb->select('item_id', 'parent_id', 'title', 'body', 'created_time', 'updated_time', 'user_updated_time', 'deleted_time', 'is_todo', 'todo_completed', 'todo_due', 'is_conflict', 'meta')
 			->from(self::TABLE)
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
 			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_NOTE, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
-			->orderBy('user_updated_time', 'DESC')
 			->setMaxResults($limit);
+		if ($view === 'trash') {
+			$qb->andWhere($qb->expr()->gt('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+		} else {
+			$qb->andWhere($qb->expr()->eq('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+			$qb->andWhere($qb->expr()->eq('is_conflict', $qb->createNamedParameter($view === 'conflicts' ? 1 : 0, IQueryBuilder::PARAM_INT)));
+		}
+		$qb->orderBy(match ($sort) {
+			'created' => 'created_time',
+			'title' => 'title',
+			default => 'user_updated_time',
+		}, $desc ? 'DESC' : 'ASC');
 		if ($folderIds !== []) {
 			$qb->andWhere($qb->expr()->in('parent_id', $qb->createNamedParameter($folderIds, IQueryBuilder::PARAM_STR_ARRAY)));
 		}
@@ -180,10 +200,13 @@ class ItemRepository {
 			}
 			$qb->andWhere($qb->expr()->in('item_id', $qb->createNamedParameter($noteIds, IQueryBuilder::PARAM_STR_ARRAY)));
 		}
-		foreach (preg_split('/\s+/', trim($query)) ?: [] as $word) {
-			if ($word === '') {
-				continue;
-			}
+		if (!($filter['showCompleted'] ?? true)) {
+			$qb->andWhere($qb->expr()->orX(
+				$qb->expr()->eq('is_todo', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)),
+				$qb->expr()->eq('todo_completed', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)),
+			));
+		}
+		foreach ($words as $word) {
 			$like = '%' . $this->db->escapeLikeParameter($this->enc($word)) . '%';
 			$qb->andWhere($qb->expr()->orX(
 				$qb->expr()->iLike('title', $qb->createNamedParameter($like)),
@@ -194,20 +217,64 @@ class ItemRepository {
 		$notes = [];
 		$r = $qb->executeQuery();
 		while ($row = $r->fetch()) {
+			$title = $this->dec($row['title']);
+			$meta = json_decode((string)$row['meta'], true) ?: [];
 			$notes[] = [
 				'id' => $row['item_id'],
 				'parentId' => (string)$row['parent_id'],
-				'title' => $this->dec($row['title']),
+				'title' => $title,
 				'excerpt' => $this->excerpt($this->dec($row['body'])),
+				'createdTime' => (int)($meta['user_created_time'] ?? 0) ?: (int)$row['created_time'],
 				'updatedTime' => (int)$row['user_updated_time'] ?: (int)$row['updated_time'],
+				'deletedTime' => (int)$row['deleted_time'],
 				'isTodo' => (bool)$row['is_todo'],
 				'todoCompleted' => (int)$row['todo_completed'],
 				'todoDue' => (int)$row['todo_due'],
 				'isConflict' => (bool)$row['is_conflict'],
+				'titleHits' => $this->countHits($title, $words),
 			];
 		}
 		$r->closeCursor();
+
+		// Titles are compared in PHP: natural order, case-insensitive, after decoding.
+		if ($sort === 'title') {
+			usort($notes, fn ($a, $b) => ($desc ? -1 : 1) * strnatcasecmp($a['title'], $b['title']));
+		}
+		// Stable re-ordering: uncompleted to-dos first, then search hits in the title.
+		$keys = [];
+		foreach ($notes as $i => $n) {
+			$keys[$n['id']] = [
+				($filter['todosOnTop'] ?? false) && $n['isTodo'] && !$n['todoCompleted'] ? 0 : 1,
+				-$n['titleHits'],
+				$i,
+			];
+		}
+		usort($notes, fn ($a, $b) => $keys[$a['id']] <=> $keys[$b['id']]);
 		return $notes;
+	}
+
+	/** @return array{notes: int, trash: int, conflicts: int} */
+	public function noteCounts(string $userId): array {
+		$active = $this->countGrouped($userId, ItemParser::TYPE_NOTE, 'is_conflict', false);
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->count('*'))
+			->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_NOTE, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gt('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+		$trash = (int)$qb->executeQuery()->fetchOne();
+		return ['notes' => $active['0'] ?? 0, 'trash' => $trash, 'conflicts' => $active['1'] ?? 0];
+	}
+
+	/** @param list<string> $words */
+	private function countHits(string $text, array $words): int {
+		$n = 0;
+		foreach ($words as $w) {
+			if (mb_stripos($text, $w) !== false) {
+				$n++;
+			}
+		}
+		return $n;
 	}
 
 	/** One note with its tags and the resources it references, or null. */
@@ -217,6 +284,7 @@ class ItemRepository {
 			return null;
 		}
 		$body = $this->dec($row['body']);
+		$meta = json_decode((string)$row['meta'], true) ?: [];
 		preg_match_all('/:\/([a-f0-9]{32})/i', $body, $m);
 		$ids = array_values(array_unique(array_map('strtolower', $m[1])));
 
@@ -252,12 +320,17 @@ class ItemRepository {
 			'title' => $this->dec($row['title']),
 			'body' => $body,
 			'markupLanguage' => (int)$row['markup_language'],
-			'createdTime' => (int)$row['created_time'],
+			'createdTime' => (int)($meta['user_created_time'] ?? 0) ?: (int)$row['created_time'],
 			'updatedTime' => (int)$row['user_updated_time'] ?: (int)$row['updated_time'],
 			'isTodo' => (bool)$row['is_todo'],
 			'todoCompleted' => (int)$row['todo_completed'],
 			'todoDue' => (int)$row['todo_due'],
 			'isConflict' => (bool)$row['is_conflict'],
+			'deletedTime' => (int)$row['deleted_time'],
+			'author' => $this->dec((string)($meta['author'] ?? '')),
+			'sourceUrl' => (string)($meta['source_url'] ?? ''),
+			'latitude' => (float)($meta['latitude'] ?? 0),
+			'longitude' => (float)($meta['longitude'] ?? 0),
 			'tags' => $this->tagsForNote($userId, $noteId),
 			'resources' => (object)$resources,
 			'linkedNotes' => (object)$linkedNotes,
@@ -335,8 +408,12 @@ class ItemRepository {
 		return $out;
 	}
 
-	/** @return array<string, int> */
-	private function countGrouped(string $userId, int $type, string $column): array {
+	/**
+	 * Counts non-trashed items of one type grouped by a column.
+	 * @param bool $withoutConflicts skip conflict copies (for notes)
+	 * @return array<string, int>
+	 */
+	private function countGrouped(string $userId, int $type, string $column, bool $withoutConflicts = true): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select($column)
 			->selectAlias($qb->func()->count('*'), 'n')
@@ -345,6 +422,9 @@ class ItemRepository {
 			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter($type, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
 			->groupBy($column);
+		if ($withoutConflicts && $type === ItemParser::TYPE_NOTE) {
+			$qb->andWhere($qb->expr()->eq('is_conflict', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+		}
 		$out = [];
 		$r = $qb->executeQuery();
 		while ($row = $r->fetch()) {

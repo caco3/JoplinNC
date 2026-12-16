@@ -19,6 +19,7 @@
 				:folder="child"
 				:all="all"
 				:selected="selected"
+				:expand="expand"
 				@select="$emit('select', $event)" />
 		</template>
 	</NcAppNavigationItem>
@@ -37,10 +38,17 @@ export default {
 		folder: { type: Object, required: true },
 		all: { type: Array, required: true },
 		selected: { type: String, default: '' },
+		/** Ids of notebooks that must be expanded (ancestors of the selection). */
+		expand: { type: Set, default: () => new Set() },
 	},
 	emits: ['select'],
 	data() {
-		return { open: false, mdiFolderOutline }
+		return { open: this.expand.has(this.folder.id), mdiFolderOutline }
+	},
+	watch: {
+		expand(ids) {
+			if (ids.has(this.folder.id)) this.open = true
+		},
 	},
 	computed: {
 		children() {
