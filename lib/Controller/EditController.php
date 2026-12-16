@@ -120,7 +120,8 @@ class EditController extends Controller {
 		}
 		$content = (string)file_get_contents((string)$file['tmp_name']);
 		return $this->run(function (string $uid) use ($file, $content) {
-			$resource = $this->writer->uploadResource($uid, (string)$file['name'], (string)($file['type'] ?? ''), $content);
+			$title = trim((string)$this->request->getParam('title', ''));
+			$resource = $this->writer->uploadResource($uid, (string)$file['name'], (string)($file['type'] ?? ''), $content, $title);
 			$this->resourceCache->put($uid, $resource['id'], $content);
 			return ['resource' => $resource];
 		});

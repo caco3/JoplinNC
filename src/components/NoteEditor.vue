@@ -42,6 +42,15 @@
 					<NcIconSvgWrapper v-else :path="mdiPaperclip" />
 				</template>
 			</NcButton>
+			<NcButton v-if="drawioEnabled"
+				variant="tertiary"
+				:aria-label="t('Diagram')"
+				:title="t('Insert a draw.io diagram, or edit the one on the cursor line')"
+				@click="diagramAtCursor">
+				<template #icon>
+					<NcIconSvgWrapper :path="mdiDraw" />
+				</template>
+			</NcButton>
 			<NcButton variant="primary" @click="done">
 				{{ t('Done') }}
 			</NcButton>
@@ -60,18 +69,25 @@
 				class="note-editor__preview"
 				sandbox="allow-same-origin"
 				:srcdoc="previewHtml"
-				:title="t('Preview')" />
+				:title="t('Preview')"
+				@load="onPreviewLoad" />
 		</div>
+		<DiagramDialog v-if="diagram"
+			:data="diagram.data"
+			:save="saveDiagram"
+			@close="closeDiagram" />
 	</div>
 </template>
 
 <script>
-import { mdiEyeOutline, mdiPaperclip, mdiPencilOutline, mdiViewSplitVertical } from '@mdi/js'
+import { mdiDraw, mdiEyeOutline, mdiPaperclip, mdiPencilOutline, mdiViewSplitVertical } from '@mdi/js'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { api } from '../api.js'
+import { clickedDiagramId, diagramIdIn, diagramLink, drawioUrl, LINK_RE, loadDiagram, markDiagrams, saveDiagram } from '../drawio.js'
+import DiagramDialog from './DiagramDialog.vue'
 import { t } from '../util.js'
 
 /** Save this long after the last keystroke. */
@@ -86,7 +102,7 @@ const loadEditor = () => {
 
 export default {
 	name: 'NoteEditor',
-	components: { NcButton, NcIconSvgWrapper, NcLoadingIcon, NcNoteCard },
+	components: { DiagramDialog, NcButton, NcIconSvgWrapper, NcLoadingIcon, NcNoteCard },
 	props: {
 		note: { type: Object, required: true },
 	},
@@ -108,7 +124,10 @@ export default {
 			uploading: 0,
 			/** Attachments uploaded in this session, so the preview can show them before the next save. */
 			newResources: {},
-			mdiEyeOutline, mdiPaperclip, mdiPencilOutline, mdiViewSplitVertical,
+			/** draw.io diagram being edited: { id (null for a new one), data, title } */
+			diagram: null,
+			drawioEnabled: !!drawioUrl(),
+			mdiDraw, mdiEyeOutline, mdiPaperclip, mdiPencilOutline, mdiViewSplitVertical,
 		}
 	},
 	computed: {
@@ -225,6 +244,52 @@ export default {
 					this.uploading--
 				}
 			}
+		},
+		/** Edits the diagram linked on the cursor line, or starts a new one. */
+		diagramAtCursor() {
+			const id = diagramIdIn(this.editor?.currentLine() || '')
+			if (id) {
+				this.openDiagram(id)
+			} else {
+				this.diagram = { id: null, data: '', title: '' }
+			}
+		},
+		async openDiagram(id) {
+			this.errorText = ''
+			try {
+				const data = await loadDiagram(id)
+				const resources = { ...(this.note.resources || {}), ...this.newResources }
+				this.diagram = { id, data, title: resources[id]?.title || '' }
+			} catch (e) {
+				this.errorText = t('The diagram could not be loaded: {error}', { error: e.message })
+			}
+		},
+		/** Uploads the diagram as a new attachment, then inserts its link or points the old links to it. */
+		async saveDiagram(dataUrl) {
+			const resource = await saveDiagram(dataUrl, this.diagram.title)
+			this.newResources = { ...this.newResources, [resource.id]: resource }
+			if (this.diagram.id) {
+				const oldId = this.diagram.id
+				this.editor?.replaceAll(LINK_RE, (match, id) => (id.toLowerCase() === oldId ? diagramLink(resource.id) : match))
+			} else {
+				this.editor?.insert(diagramLink(resource.id) + '\n\n')
+			}
+			this.diagram = { ...this.diagram, id: resource.id, title: resource.title }
+		},
+		closeDiagram() {
+			this.diagram = null
+			this.editor?.focus()
+		},
+		onPreviewLoad(event) {
+			const doc = event.target.contentDocument
+			if (!doc || !this.drawioEnabled) return
+			markDiagrams(doc, t('Click to edit the diagram'))
+			doc.addEventListener('click', (e) => {
+				const id = clickedDiagramId(e.target)
+				if (!id) return
+				e.preventDefault()
+				this.openDiagram(id)
+			})
 		},
 		async done() {
 			await this.save()

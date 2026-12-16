@@ -85,6 +85,17 @@ export function createEditor(parent, doc, onChange, placeholderText, onFiles = (
 			view.dispatch(view.state.replaceSelection(text))
 			view.focus()
 		},
+		/** Text of the line with the cursor. */
+		currentLine: () => view.state.doc.lineAt(view.state.selection.main.head).text,
+		/** Replaces every match of a global regular expression, keeping the cursor and undo history. */
+		replaceAll(regex, replacement) {
+			const text = view.state.doc.toString()
+			const changes = [...text.matchAll(regex)]
+				.map((m) => ({ from: m.index, to: m.index + m[0].length, insert: typeof replacement === 'function' ? replacement(...m) : replacement }))
+				.filter((c) => c.insert !== text.slice(c.from, c.to))
+			if (changes.length) view.dispatch({ changes })
+			return changes.length
+		},
 		focus: () => view.focus(),
 		destroy: () => view.destroy(),
 	}

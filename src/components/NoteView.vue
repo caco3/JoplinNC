@@ -219,6 +219,10 @@
 				:title="note.title"
 				@load="onFrameLoad" />
 		</template>
+		<DiagramDialog v-if="diagram"
+			:data="diagram.data"
+			:save="saveDiagram"
+			@close="diagram = null" />
 	</div>
 </template>
 
@@ -241,7 +245,9 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { resourceUrl } from '../api.js'
 import { formatDateTime, formatSize, isOverdue, t, toggleTask } from '../util.js'
+import DiagramDialog from './DiagramDialog.vue'
 import NoteEditor from './NoteEditor.vue'
+import { clickedDiagramId, drawioUrl, loadDiagram, markDiagrams, replaceDiagram, saveDiagram } from '../drawio.js'
 
 /** Joplin's renderer is large; it is loaded on first use so the app opens quickly. */
 let rendererPromise = null
@@ -254,7 +260,7 @@ export default {
 	name: 'NoteView',
 	components: {
 		NcActionButton, NcActionInput, NcActionLink, NcActions, NcButton, NcEmptyContent, NcIconSvgWrapper,
-		NcLoadingIcon, NcNoteCard, NoteEditor,
+		NcLoadingIcon, NcNoteCard, NoteEditor, DiagramDialog,
 	},
 	props: {
 		note: { type: Object, default: null },
@@ -287,6 +293,8 @@ export default {
 			mdiPencilOutline, mdiClose, mdiDeleteForeverOutline, mdiTagPlusOutline,
 			addingTag: false,
 			newTag: '',
+			/** draw.io diagram being edited: { id, data, title } */
+			diagram: null,
 		}
 	},
 	computed: {
@@ -386,11 +394,27 @@ export default {
 			if (mime.startsWith('text/') || mime.includes('document')) return mdiFileDocumentOutline
 			return mdiFileOutline
 		},
+		async openDiagram(id) {
+			try {
+				const data = await loadDiagram(id)
+				this.diagram = { id, data, title: this.note.resources?.[id]?.title || '' }
+			} catch (e) {
+				window.alert(t('The diagram could not be loaded: {error}', { error: e.message }))
+			}
+		},
+		/** Saves the edited diagram as a new attachment and points the note to it (like the Joplin plugin). */
+		async saveDiagram(dataUrl) {
+			const resource = await saveDiagram(dataUrl, this.diagram.title)
+			const body = replaceDiagram(this.note.body, this.diagram.id, resource.id)
+			this.diagram.id = resource.id
+			this.$emit('update', { body, baseUpdatedTime: this.note.baseUpdatedTime })
+		},
 		onFrameLoad() {
 			const doc = this.$refs.frame?.contentDocument
 			if (!doc) return
 			doc.addEventListener('click', (event) => this.onClick(event))
 			if (this.readonly) doc.body.classList.add('joplinnc-readonly')
+			else if (drawioUrl()) markDiagrams(doc, t('Click to edit the diagram'))
 			this.applyHighlight()
 		},
 		/** Marks the search words in the rendered note and scrolls to the first match. */
@@ -442,6 +466,12 @@ export default {
 				const boxes = [...event.target.ownerDocument.querySelectorAll('#rendered-md input[type=checkbox]')]
 				const body = toggleTask(this.note.body, boxes.indexOf(event.target))
 				if (body !== null) this.$emit('update', { body, baseUpdatedTime: this.note.baseUpdatedTime })
+				return
+			}
+			const diagramId = !this.readonly && drawioUrl() ? clickedDiagramId(event.target) : null
+			if (diagramId) {
+				event.preventDefault()
+				this.openDiagram(diagramId)
 				return
 			}
 			const target = event.target.closest('[data-resource-id], a[href]')

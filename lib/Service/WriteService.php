@@ -217,7 +217,11 @@ class WriteService {
 	 * Uploads an attachment (blob first, then its metadata, like the Synchronizer).
 	 * @return array{id: string, title: string, mime: string, size: int, fileExtension: string}
 	 */
-	public function uploadResource(string $userId, string $fileName, string $mime, string $content): array {
+	/**
+	 * @param string $title resource title; the file name when empty. draw.io diagrams use
+	 *                      `drawio-{"sketch":false}` like the Joplin draw.io plugin.
+	 */
+	public function uploadResource(string $userId, string $fileName, string $mime, string $content, string $title = ''): array {
 		$fileName = trim(preg_replace('/[\x00-\x1f\/\\\\]+/', '_', $fileName) ?? '');
 		if ($fileName === '') {
 			$fileName = 'attachment';
@@ -229,9 +233,13 @@ class WriteService {
 		if (!preg_match('#^[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*$#i', $mime)) {
 			$mime = 'application/octet-stream';
 		}
+		$title = $this->cleanTitle($title);
+		if ($title === '') {
+			$title = $fileName;
+		}
 		$now = $this->now();
 		$item = $this->serializer->newItem(ItemParser::TYPE_RESOURCE, [
-			'id' => $this->newId(), 'title' => $fileName, 'mime' => strtolower($mime), 'file_extension' => $ext,
+			'id' => $this->newId(), 'title' => $title, 'mime' => strtolower($mime), 'file_extension' => $ext,
 			'size' => strlen($content), 'blob_updated_time' => $now, 'ocr_status' => 0, 'ocr_driver_id' => 1,
 			'created_time' => $now, 'updated_time' => $now, 'user_created_time' => $now, 'user_updated_time' => $now,
 		]);
@@ -240,7 +248,7 @@ class WriteService {
 			$this->upload($userId, $c, $item);
 		});
 		return [
-			'id' => $item['id'], 'title' => $fileName, 'mime' => $item['mime'], 'size' => strlen($content),
+			'id' => $item['id'], 'title' => $title, 'mime' => $item['mime'], 'size' => strlen($content),
 			'fileExtension' => $ext, 'updatedTime' => $now,
 		];
 	}

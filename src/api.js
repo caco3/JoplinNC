@@ -34,9 +34,10 @@ export const api = {
 	deleteNote: (id) => call('delete', '/api/notes/' + id),
 	addTag: (id, title) => call('post', '/api/notes/' + id + '/tags', { title }),
 	removeTag: (id, tagId) => call('delete', '/api/notes/' + id + '/tags/' + tagId),
-	uploadResource(file) {
+	uploadResource(file, title = '') {
 		const form = new FormData()
 		form.append('file', file, file.name || 'pasted-file')
+		if (title) form.append('title', title)
 		return call('post', '/api/resources', form)
 	},
 	connection: () => call('get', '/api/connection'),
