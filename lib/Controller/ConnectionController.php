@@ -1,0 +1,168 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\JoplinNC\Controller;
+
+use OCA\JoplinNC\AppInfo\Application;
+use OCA\JoplinNC\Service\CredentialStore;
+use OCA\JoplinNC\Service\JoplinServerClient;
+use OCA\JoplinNC\Service\JoplinServerException;
+use OCP\App\IAppManager;
+use OCP\AppFramework\Controller;
+use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\Attribute\FrontpageRoute;
+use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\JSONResponse;
+use OCP\Http\Client\IClientService;
+use OCP\IRequest;
+use OCP\IUserSession;
+
+/**
+ * Phase 0: store the Joplin Server connection and test it end to end.
+ */
+class ConnectionController extends Controller {
+	/** Upper bound for the delta scan in the connection test. */
+	private const MAX_DELTA_PAGES = 50;
+
+	public function __construct(
+		IRequest $request,
+		private IUserSession $userSession,
+		private CredentialStore $credentials,
+		private IClientService $clientService,
+		private IAppManager $appManager,
+	) {
+		parent::__construct(Application::APP_ID, $request);
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/connection')]
+	public function get(): JSONResponse {
+		$userId = $this->userId();
+		return new JSONResponse([
+			'configured' => $this->credentials->isConfigured($userId),
+			'serverUrl' => $this->credentials->getServerUrl($userId),
+			'email' => $this->credentials->getEmail($userId),
+		]);
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/connection')]
+	public function save(string $serverUrl = '', string $email = '', string $password = ''): JSONResponse {
+		$userId = $this->userId();
+		$serverUrl = trim($serverUrl);
+		if (!preg_match('#^https?://[^\s/]+#i', $serverUrl)) {
+			return new JSONResponse(['error' => 'Please enter the Joplin Server URL, e.g. https://joplin.example.com'], Http::STATUS_BAD_REQUEST);
+		}
+		if (trim($email) === '') {
+			return new JSONResponse(['error' => 'Please enter your Joplin Server e-mail address.'], Http::STATUS_BAD_REQUEST);
+		}
+		if ($password === '' && $this->credentials->getPassword($userId) === '') {
+			return new JSONResponse(['error' => 'Please enter your Joplin Server password.'], Http::STATUS_BAD_REQUEST);
+		}
+		$this->credentials->save($userId, $serverUrl, $email, $password);
+		return $this->test();
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'DELETE', url: '/api/connection')]
+	public function delete(): JSONResponse {
+		$this->credentials->clear($this->userId());
+		return new JSONResponse(['configured' => false]);
+	}
+
+	/**
+	 * Ping, log in, read info.json and count the items via the delta API.
+	 * Read-only: nothing is written to Joplin Server.
+	 */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/connection/test')]
+	public function test(): JSONResponse {
+		$userId = $this->userId();
+		if (!$this->credentials->isConfigured($userId)) {
+			return new JSONResponse(['error' => 'No Joplin Server connection configured yet.'], Http::STATUS_BAD_REQUEST);
+		}
+
+		$steps = [];
+		$client = new JoplinServerClient(
+			$this->clientService,
+			$this->credentials->getServerUrl($userId),
+			$this->appManager->getAppVersion(Application::APP_ID),
+		);
+
+		try {
+			$started = microtime(true);
+			$ping = $client->ping();
+			$steps[] = ['step' => 'ping', 'ok' => true, 'detail' => (string)($ping['message'] ?? 'ok'), 'ms' => $this->ms($started)];
+
+			$started = microtime(true);
+			$sessionId = $client->login($this->credentials->getEmail($userId), $this->credentials->getPassword($userId));
+			$this->credentials->setSessionId($userId, $sessionId);
+			$steps[] = ['step' => 'login', 'ok' => true, 'detail' => 'Logged in', 'ms' => $this->ms($started)];
+
+			$started = microtime(true);
+			$info = $client->getInfo();
+			$infoSummary = $info === null ? null : [
+				'syncVersion' => $info['version'] ?? null,
+				'e2ee' => (bool)($info['e2ee']['value'] ?? false),
+				'appMinVersion' => $info['appMinVersion'] ?? null,
+				'masterKeys' => is_array($info['masterKeys'] ?? null) ? count($info['masterKeys']) : 0,
+			];
+			$steps[] = ['step' => 'info', 'ok' => $info !== null, 'detail' => $info === null ? 'info.json not found' : 'info.json read', 'ms' => $this->ms($started)];
+
+			$started = microtime(true);
+			$cursor = null;
+			$pages = 0;
+			$counts = ['items' => 0, 'deleted' => 0, 'resources' => 0, 'locks' => 0, 'other' => 0];
+			do {
+				$page = $client->delta($cursor);
+				$pages++;
+				foreach ($page['items'] as $item) {
+					$name = (string)($item['item_name'] ?? '');
+					if ((int)($item['type'] ?? 0) === 3) {
+						$counts['deleted']++;
+					} elseif (str_starts_with($name, 'locks/')) {
+						$counts['locks']++;
+					} elseif (str_starts_with($name, '.resource/')) {
+						$counts['resources']++;
+					} elseif (str_ends_with($name, '.md')) {
+						$counts['items']++;
+					} else {
+						$counts['other']++;
+					}
+				}
+				$cursor = $page['cursor'];
+			} while ($page['has_more'] && $pages < self::MAX_DELTA_PAGES);
+			$steps[] = [
+				'step' => 'delta',
+				'ok' => true,
+				'detail' => sprintf('%d page(s)%s', $pages, $page['has_more'] ? ' (stopped early)' : ''),
+				'ms' => $this->ms($started),
+			];
+
+			return new JSONResponse([
+				'ok' => true,
+				'steps' => $steps,
+				'info' => $infoSummary,
+				'counts' => $counts,
+			]);
+		} catch (JoplinServerException $e) {
+			$steps[] = ['step' => 'error', 'ok' => false, 'detail' => $e->getMessage()];
+			return new JSONResponse(['ok' => false, 'steps' => $steps, 'error' => $e->getMessage()]);
+		}
+	}
+
+	private function userId(): string {
+		$user = $this->userSession->getUser();
+		if ($user === null) {
+			throw new \RuntimeException('Not logged in');
+		}
+		return $user->getUID();
+	}
+
+	private function ms(float $started): int {
+		return (int)round((microtime(true) - $started) * 1000);
+	}
+}

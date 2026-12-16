@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+    <id>joplinnc</id>
+    <name>JoplinNC</name>
+    <summary>Read and edit your Joplin Server notes inside Nextcloud</summary>
+    <description><![CDATA[JoplinNC is an unofficial client for **Joplin Server** that runs inside Nextcloud.
+
+Nextcloud syncs your notes from Joplin Server in the background, so the app opens instantly in any browser, also on public computers, without downloading your notes into the browser.
+
+Not affiliated with the Joplin project or Nextcloud GmbH. Developed with AI assistance.]]></description>
+    <version>0.0.1</version>
+    <licence>agpl</licence>
+    <author homepage="https://github.com/caco3">CaCO3</author>
+    <namespace>JoplinNC</namespace>
+    <category>organization</category>
+    <website>https://github.com/caco3/JoplinNC</website>
+    <bugs>https://github.com/caco3/JoplinNC/issues</bugs>
+    <repository type="git">https://github.com/caco3/JoplinNC.git</repository>
+    <dependencies>
+        <php min-version="8.2"/>
+        <nextcloud min-version="33" max-version="35"/>
+    </dependencies>
+    <navigations>
+        <navigation>
+            <name>Joplin</name>
+            <route>joplinnc.page.index</route>
+            <icon>app.svg</icon>
+            <order>52</order>
+        </navigation>
+    </navigations>
+</info>

@@ -1,0 +1,12 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+#joplinnc-app { width: 100%; overflow: auto; }
+.joplinnc-phase0 { max-width: 640px; margin: 0 auto; padding: 24px 16px; }
+.joplinnc-phase0 h2 { margin-bottom: 4px; }
+.joplinnc-hint { color: var(--color-text-maxcontrast); }
+#joplinnc-form { display: flex; flex-direction: column; gap: 6px; margin: 16px 0; }
+#joplinnc-form input { width: 100%; }
+.joplinnc-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+#joplinnc-result table { border-collapse: collapse; margin: 8px 0; }
+#joplinnc-result td, #joplinnc-result th { padding: 4px 12px 4px 0; text-align: left; vertical-align: top; }
+.joplinnc-ok { color: var(--color-success-text, var(--color-success)); }
+.joplinnc-fail { color: var(--color-error-text, var(--color-error)); }

@@ -1,0 +1,31 @@
+# JoplinNC – notes for AI assistants
+
+Nextcloud app (`joplinnc`, namespace `OCA\JoplinNC`) that is a **server-side Joplin Server client**:
+it syncs items from Joplin Server via its HTTP API into the Nextcloud database and serves a
+desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPDX header.
+
+## Joplin Server API (verified against Joplin v3.7.24 sources)
+- Reference: `packages/lib/JoplinServerApi.ts`, `packages/lib/file-api-driver-joplinServer.ts`
+- Login: `POST api/sessions` `{email, password, platform, type, version}` → `{id, user_id}`;
+  send `X-API-AUTH: <id>` and `X-API-MIN-VERSION: 2.6.0` on every request
+- Items live at the root: `api/items/root:/<name>:` (`/content` for the raw item, `/delta` on `root::`)
+- Delta: `GET api/items/root::/delta?cursor=…` → `{items, cursor, has_more}`; item `type` 3 = deleted;
+  ignore `locks/`, `temp/`; `.resource/<id>` blobs are fetched via their `<id>.md` metadata item
+- Error `code: "resyncRequired"` → restart delta without cursor
+- Joplin Server rejects requests whose Host does not match its APP_BASE_URL ("Invalid origin")
+
+## Rules
+- Phases 0–2 are strictly read-only against Joplin Server. Writing (phase 3) must take Joplin's
+  sync lock and do conflict checks exactly like Joplin's Synchronizer.
+- Never send credentials or session ids to the browser; store them via `CredentialStore` (ICrypto).
+- No browser-side storage of notes (public-PC use case); API responses with notes: `Cache-Control: no-store`.
+- Target Nextcloud 33–35, PHP 8.2 (dev server runs PHP 8.3 on FreeBSD with NFS home and
+  512 MB memory limit for `occ`: always `php -d memory_limit=512M occ …`).
+- Deploy with `tools/deploy.sh`.
+
+## Sync backends (planned)
+Keep Joplin-specific sync logic behind an interface so more backends can be added:
+1. **Joplin Server** (first, phases 0–3): delta API, `api/locks`
+2. **WebDAV** (later): Joplin's WebDAV/Nextcloud sync target; delta = full listing (PROPFIND) + compare,
+   locks as files under `locks/`. Reference: `packages/lib/file-api-driver-webdav.js`
+3. **Folder in the same Nextcloud** (later): Joplin sync folder read via Nextcloud's Files API, no HTTP
