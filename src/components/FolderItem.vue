@@ -4,6 +4,9 @@
 		:active="selected === folder.id"
 		:allow-collapse="children.length > 0"
 		:open="open"
+		:editable="true"
+		:edit-label="t('Rename notebook')"
+		@update:name="$emit('rename', folder.id, $event)"
 		@update:open="open = $event"
 		@click.prevent="$emit('select', folder.id)">
 		<template #icon>
@@ -20,7 +23,8 @@
 				:all="all"
 				:selected="selected"
 				:expand="expand"
-				@select="$emit('select', $event)" />
+				@select="$emit('select', $event)"
+				@rename="(id, name) => $emit('rename', id, name)" />
 		</template>
 	</NcAppNavigationItem>
 </template>
@@ -30,6 +34,7 @@ import { mdiFolderOutline } from '@mdi/js'
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
 import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
+import { t } from '../util.js'
 
 export default {
 	name: 'FolderItem',
@@ -41,7 +46,7 @@ export default {
 		/** Ids of notebooks that must be expanded (ancestors of the selection). */
 		expand: { type: Set, default: () => new Set() },
 	},
-	emits: ['select'],
+	emits: ['select', 'rename'],
 	data() {
 		return { open: this.expand.has(this.folder.id), mdiFolderOutline }
 	},
@@ -50,6 +55,7 @@ export default {
 			if (ids.has(this.folder.id)) this.open = true
 		},
 	},
+	methods: { t },
 	computed: {
 		children() {
 			return this.all.filter((f) => f.parentId === this.folder.id)

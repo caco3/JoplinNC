@@ -12,14 +12,85 @@
 				<NcIconSvgWrapper :path="mdiNoteTextOutline" />
 			</template>
 		</NcEmptyContent>
+		<NoteEditor v-else-if="editing"
+			:key="note.id"
+			:note="note"
+			@saved="$emit('saved', $event)"
+			@conflict="$emit('conflict', $event)"
+			@deleted="$emit('deleted')"
+			@done="$emit('done-editing')" />
 		<template v-else>
 			<header class="note-view__header">
-				<h2 class="note-view__title" :class="{ 'note-view__title--done': note.isTodo && note.todoCompleted }">
-					<NcIconSvgWrapper v-if="note.isTodo"
-						inline
-						:path="note.todoCompleted ? mdiCheckboxMarkedOutline : mdiCheckboxBlankOutline" />
-					{{ note.title || t('Untitled') }}
-				</h2>
+				<div class="note-view__titlebar">
+					<h2 class="note-view__title" :class="{ 'note-view__title--done': note.isTodo && note.todoCompleted }">
+						<button v-if="note.isTodo"
+							type="button"
+							class="note-view__todo"
+							:disabled="readonly || busy"
+							:aria-label="note.todoCompleted ? t('Mark as not completed') : t('Mark as completed')"
+							@click="$emit('update', { todoCompleted: !note.todoCompleted })">
+							<NcIconSvgWrapper :path="note.todoCompleted ? mdiCheckboxMarkedOutline : mdiCheckboxBlankOutline" />
+						</button>
+						{{ note.title || t('Untitled') }}
+					</h2>
+					<NcLoadingIcon v-if="busy" :size="20" />
+					<NcButton v-if="!readonly" variant="secondary" :disabled="busy" @click="$emit('edit')">
+						<template #icon>
+							<NcIconSvgWrapper :path="mdiPencilOutline" />
+						</template>
+						{{ t('Edit') }}
+					</NcButton>
+					<NcActions :disabled="busy" :aria-label="t('Note actions')">
+						<template v-if="!note.deletedTime">
+							<NcActionButton :close-after-click="true" @click="$emit('update', { isTodo: !note.isTodo })">
+								<template #icon>
+									<NcIconSvgWrapper :path="note.isTodo ? mdiNoteTextOutline : mdiCheckboxMarkedOutline" />
+								</template>
+								{{ note.isTodo ? t('Convert to note') : t('Convert to to-do') }}
+							</NcActionButton>
+							<NcActionInput v-if="note.isTodo"
+								type="datetime-local"
+								:model-value="dueDraft"
+								:label="t('Due date')"
+								@update:model-value="dueDraft = $event"
+								@submit="setDue">
+								<template #icon>
+									<NcIconSvgWrapper :path="mdiAlarm" />
+								</template>
+							</NcActionInput>
+							<NcActionButton v-if="note.isTodo && note.todoDue" :close-after-click="true" @click="$emit('update', { todoDue: 0 })">
+								<template #icon>
+									<NcIconSvgWrapper :path="mdiAlarmOff" />
+								</template>
+								{{ t('Remove due date') }}
+							</NcActionButton>
+							<NcActionButton :close-after-click="true" @click="$emit('move')">
+								<template #icon>
+									<NcIconSvgWrapper :path="mdiFolderMoveOutline" />
+								</template>
+								{{ t('Move to notebook') }}
+							</NcActionButton>
+							<NcActionButton :close-after-click="true" @click="$emit('trash')">
+								<template #icon>
+									<NcIconSvgWrapper :path="mdiDeleteOutline" />
+								</template>
+								{{ t('Move to trash') }}
+							</NcActionButton>
+						</template>
+						<NcActionButton v-else :close-after-click="true" @click="$emit('restore')">
+							<template #icon>
+								<NcIconSvgWrapper :path="mdiDeleteRestore" />
+							</template>
+							{{ t('Restore') }}
+						</NcActionButton>
+						<NcActionLink :href="noteLink" :close-after-click="true" target="_blank">
+							<template #icon>
+								<NcIconSvgWrapper :path="mdiOpenInNew" />
+							</template>
+							{{ t('Open in new tab') }}
+						</NcActionLink>
+					</NcActions>
+				</div>
 				<div class="note-view__meta">
 					<a v-if="folderTitle"
 						href="#"
@@ -68,7 +139,14 @@
 				<NcNoteCard v-if="note.deletedTime"
 					type="info"
 					:text="t('This note is in the trash since {date}.', { date: formatDateTime(note.deletedTime) })" />
-				<NcNoteCard v-if="note.isConflict" type="warning" :text="t('This is a conflict copy created by Joplin.')" />
+				<NcNoteCard v-if="note.isConflict" type="warning">
+					<p>{{ t('This is a conflict copy: the note was changed in two places at the same time, and this version could not be saved over the other one.') }}</p>
+					<p>{{ t('Compare it with the original, copy what you need, then move this copy to the trash.') }}</p>
+					<NcButton v-if="note.conflictOriginalId" variant="secondary" @click="$emit('open-note', note.conflictOriginalId)">
+						{{ t('Open original note') }}
+					</NcButton>
+				</NcNoteCard>
+				<NcNoteCard v-if="message" :type="message.type" :text="message.text" />
 				<div v-if="attachments.length" class="note-view__attachments">
 					<button type="button"
 						class="note-view__attachments-toggle"
@@ -111,18 +189,24 @@
 
 <script>
 import {
-	mdiAlarm, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
+	mdiAlarm, mdiAlarmOff, mdiDeleteOutline, mdiDeleteRestore, mdiFolderMoveOutline, mdiPencilOutline, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
 	mdiChevronRight, mdiDownload, mdiFileDocumentOutline, mdiFileImageOutline, mdiFileMusicOutline,
 	mdiFileOutline, mdiFilePdfBox, mdiFileVideoOutline, mdiFolderOutline, mdiMapMarkerOutline, mdiNoteTextOutline,
 	mdiOpenInNew, mdiPaperclip, mdiTagOutline,
 } from '@mdi/js'
 import { translatePlural } from '@nextcloud/l10n'
+import NcActionButton from '@nextcloud/vue/components/NcActionButton'
+import NcActionInput from '@nextcloud/vue/components/NcActionInput'
+import NcActionLink from '@nextcloud/vue/components/NcActionLink'
+import NcActions from '@nextcloud/vue/components/NcActions'
+import NcButton from '@nextcloud/vue/components/NcButton'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { resourceUrl } from '../api.js'
-import { formatDateTime, formatSize, isOverdue, t } from '../util.js'
+import { formatDateTime, formatSize, isOverdue, t, toggleTask } from '../util.js'
+import NoteEditor from './NoteEditor.vue'
 
 /** Joplin's renderer is large; it is loaded on first use so the app opens quickly. */
 let rendererPromise = null
@@ -133,7 +217,10 @@ const loadRenderer = () => {
 
 export default {
 	name: 'NoteView',
-	components: { NcEmptyContent, NcIconSvgWrapper, NcLoadingIcon, NcNoteCard },
+	components: {
+		NcActionButton, NcActionInput, NcActionLink, NcActions, NcButton, NcEmptyContent, NcIconSvgWrapper,
+		NcLoadingIcon, NcNoteCard, NoteEditor,
+	},
 	props: {
 		note: { type: Object, default: null },
 		error: { type: String, default: '' },
@@ -141,20 +228,33 @@ export default {
 		loading: { type: Boolean, default: false },
 		/** Search words to highlight in the note. */
 		highlight: { type: String, default: '' },
+		editing: { type: Boolean, default: false },
+		/** A change is being written to Joplin Server. */
+		busy: { type: Boolean, default: false },
+		/** Result of the last change: { type: 'error' | 'warning' | 'success', text } */
+		message: { type: Object, default: null },
+		noteLink: { type: String, default: '#' },
 	},
-	emits: ['open-note', 'select-tag', 'select-folder'],
+	emits: ['open-note', 'select-tag', 'select-folder', 'edit', 'done-editing', 'saved', 'conflict', 'deleted',
+		'update', 'move', 'trash', 'restore'],
 	data() {
 		return {
 			html: '',
 			rendering: false,
 			renderedId: '',
 			showAttachments: false,
+			dueDraft: null,
 			mdiAlarm, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
 			mdiChevronRight, mdiDownload, mdiFolderOutline, mdiMapMarkerOutline, mdiNoteTextOutline, mdiOpenInNew,
-			mdiPaperclip, mdiTagOutline,
+			mdiPaperclip, mdiTagOutline, mdiAlarmOff, mdiDeleteOutline, mdiDeleteRestore, mdiFolderMoveOutline,
+			mdiPencilOutline,
 		}
 	},
 	computed: {
+		/** Notes in the trash and conflict copies are not edited here. */
+		readonly() {
+			return !!this.note?.deletedTime || !!this.note?.isConflict
+		},
 		attachments() {
 			return Object.values(this.note?.resources || {})
 		},
@@ -179,6 +279,7 @@ export default {
 			immediate: true,
 			handler(note, old) {
 				if (note?.id !== old?.id) this.showAttachments = false
+				this.dueDraft = note?.todoDue ? new Date(note.todoDue) : null
 				this.render(note)
 			},
 		},
@@ -218,6 +319,10 @@ export default {
 				this.rendering = false
 			}
 		},
+		setDue() {
+			const ms = this.dueDraft ? new Date(this.dueDraft).getTime() : 0
+			if (!Number.isNaN(ms)) this.$emit('update', { todoDue: ms })
+		},
 		attachmentIcon(mime = '') {
 			if (mime.startsWith('image/')) return mdiFileImageOutline
 			if (mime.startsWith('audio/')) return mdiFileMusicOutline
@@ -230,6 +335,7 @@ export default {
 			const doc = this.$refs.frame?.contentDocument
 			if (!doc) return
 			doc.addEventListener('click', (event) => this.onClick(event))
+			if (this.readonly) doc.body.classList.add('joplinnc-readonly')
 			this.applyHighlight()
 		},
 		/** Marks the search words in the rendered note and scrolls to the first match. */
@@ -275,6 +381,14 @@ export default {
 			first?.scrollIntoView({ block: 'center' })
 		},
 		onClick(event) {
+			if (event.target.matches?.('input[type=checkbox]')) {
+				event.preventDefault()
+				if (this.readonly || this.busy) return
+				const boxes = [...event.target.ownerDocument.querySelectorAll('#rendered-md input[type=checkbox]')]
+				const body = toggleTask(this.note.body, boxes.indexOf(event.target))
+				if (body !== null) this.$emit('update', { body, baseUpdatedTime: this.note.baseUpdatedTime })
+				return
+			}
 			const target = event.target.closest('[data-resource-id], a[href]')
 			if (!target) return
 			const id = target.getAttribute('data-resource-id')
@@ -309,7 +423,10 @@ export default {
 .note-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .note-view__loading { margin-top: 40px; display: flex; justify-content: center; }
 .note-view__header { padding: 12px 20px 8px 20px; border-bottom: 1px solid var(--color-border); display: flex; flex-direction: column; gap: 4px; }
-.note-view__title { margin: 0; font-size: 22px; display: flex; align-items: center; gap: 6px; }
+.note-view__titlebar { display: flex; align-items: center; gap: 8px; }
+.note-view__title { margin: 0; font-size: 22px; display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.note-view__todo { margin: 0; padding: 0; min-height: 0; border: 0; background: none; cursor: pointer; display: inline-flex; color: inherit; }
+.note-view__todo:disabled { cursor: default; }
 .note-view__title--done { text-decoration: line-through; color: var(--color-text-maxcontrast); }
 .note-view__meta { color: var(--color-text-maxcontrast); display: flex; flex-wrap: wrap; column-gap: 14px; row-gap: 2px; align-items: center; }
 .note-view__meta a { color: var(--color-text-maxcontrast); }

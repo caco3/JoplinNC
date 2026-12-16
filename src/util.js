@@ -41,3 +41,33 @@ export function formatSize(bytes) {
 export function isOverdue(note) {
 	return note.isTodo && !note.todoCompleted && note.todoDue > 0 && note.todoDue < Date.now()
 }
+
+const TASK_RE = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/
+const FENCE_RE = /^\s*(```|~~~)/
+
+/**
+ * Toggles the n-th Markdown checklist item ("- [ ]" / "- [x]") outside code blocks,
+ * in the same order as the checkboxes appear in the rendered note.
+ * @return {string|null} the new body, or null if there is no such item
+ */
+export function toggleTask(body, index) {
+	const lines = body.split('\n')
+	let fence = null
+	let n = 0
+	for (let i = 0; i < lines.length; i++) {
+		const f = lines[i].match(FENCE_RE)
+		if (f) {
+			if (fence === null) fence = f[1]
+			else if (f[1] === fence) fence = null
+			continue
+		}
+		if (fence !== null) continue
+		const m = lines[i].match(TASK_RE)
+		if (!m) continue
+		if (n++ === index) {
+			lines[i] = lines[i].replace(TASK_RE, (all, a, mark, b) => a + (mark === ' ' ? 'x' : ' ') + b)
+			return lines.join('\n')
+		}
+	}
+	return null
+}

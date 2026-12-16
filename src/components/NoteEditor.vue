@@ -1,0 +1,224 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<template>
+	<div class="note-editor" :class="'note-editor--' + layout">
+		<div class="note-editor__bar">
+			<input ref="title"
+				v-model="title"
+				class="note-editor__title"
+				type="text"
+				:placeholder="t('Title')"
+				:aria-label="t('Title')"
+				@input="changed"
+				@keydown.enter.prevent="editor?.focus()">
+			<span class="note-editor__status" :class="'note-editor__status--' + status" role="status">
+				<NcLoadingIcon v-if="status === 'saving'" :size="16" />
+				{{ statusText }}
+			</span>
+			<div class="note-editor__layouts" role="group" :aria-label="t('Layout')">
+				<NcButton v-for="option in layouts"
+					:key="option.value"
+					:variant="layout === option.value ? 'secondary' : 'tertiary'"
+					:aria-label="option.label"
+					:title="option.label"
+					:pressed="layout === option.value"
+					@click="layout = option.value">
+					<template #icon>
+						<NcIconSvgWrapper :path="option.icon" />
+					</template>
+				</NcButton>
+			</div>
+			<NcButton variant="primary" @click="done">
+				{{ t('Done') }}
+			</NcButton>
+		</div>
+		<NcNoteCard v-if="errorText" type="error">
+			<p>{{ errorText }}</p>
+			<NcButton variant="secondary" @click="save">
+				{{ t('Try again') }}
+			</NcButton>
+		</NcNoteCard>
+		<div class="note-editor__panes">
+			<div v-show="layout !== 'preview'" ref="host" class="note-editor__code">
+				<NcLoadingIcon v-if="!editor" class="note-editor__loading" />
+			</div>
+			<iframe v-if="layout !== 'editor'"
+				class="note-editor__preview"
+				sandbox="allow-same-origin"
+				:srcdoc="previewHtml"
+				:title="t('Preview')" />
+		</div>
+	</div>
+</template>
+
+<script>
+import { mdiEyeOutline, mdiPencilOutline, mdiViewSplitVertical } from '@mdi/js'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import { api } from '../api.js'
+import { t } from '../util.js'
+
+/** Save this long after the last keystroke. */
+const SAVE_DELAY_MS = 1500
+const PREVIEW_DELAY_MS = 400
+
+let editorPromise = null
+const loadEditor = () => {
+	editorPromise ??= import('../editor.js')
+	return editorPromise
+}
+
+export default {
+	name: 'NoteEditor',
+	components: { NcButton, NcIconSvgWrapper, NcLoadingIcon, NcNoteCard },
+	props: {
+		note: { type: Object, required: true },
+	},
+	emits: ['saved', 'conflict', 'done', 'deleted'],
+	data() {
+		return {
+			title: this.note.title,
+			body: this.note.body,
+			base: this.note.baseUpdatedTime,
+			editor: null,
+			dirty: false,
+			status: 'saved',
+			errorText: '',
+			saveTimer: null,
+			saving: null,
+			layout: window.innerWidth > 1300 ? 'split' : 'editor',
+			previewHtml: '',
+			previewTimer: null,
+			mdiEyeOutline, mdiPencilOutline, mdiViewSplitVertical,
+		}
+	},
+	computed: {
+		layouts() {
+			return [
+				{ value: 'editor', label: t('Editor only'), icon: mdiPencilOutline },
+				{ value: 'split', label: t('Editor and preview'), icon: mdiViewSplitVertical },
+				{ value: 'preview', label: t('Preview only'), icon: mdiEyeOutline },
+			]
+		},
+		statusText() {
+			switch (this.status) {
+			case 'saving': return t('Saving…')
+			case 'unsaved': return t('Unsaved changes')
+			case 'error': return t('Not saved')
+			default: return t('Saved')
+			}
+		},
+	},
+	watch: {
+		layout() {
+			this.updatePreview(true)
+		},
+	},
+	async mounted() {
+		window.addEventListener('beforeunload', this.onBeforeUnload)
+		this.updatePreview(true)
+		const { createEditor } = await loadEditor()
+		if (!this.$refs.host) return
+		this.editor = createEditor(this.$refs.host, this.body, (text) => {
+			this.body = text
+			this.changed()
+		}, t('Write your note in Markdown…'))
+		if (this.note.title) {
+			this.editor.focus()
+		} else {
+			this.$refs.title?.focus()
+		}
+	},
+	beforeUnmount() {
+		window.removeEventListener('beforeunload', this.onBeforeUnload)
+		clearTimeout(this.previewTimer)
+		// Unsaved text is sent even when the user switches to another note.
+		if (this.dirty) this.save()
+		this.editor?.destroy()
+	},
+	methods: {
+		t,
+		changed() {
+			this.dirty = true
+			this.status = 'unsaved'
+			clearTimeout(this.saveTimer)
+			this.saveTimer = setTimeout(() => this.save(), SAVE_DELAY_MS)
+			this.updatePreview()
+		},
+		/** Saves the current text; waits for a save already running and saves again if needed. */
+		async save() {
+			clearTimeout(this.saveTimer)
+			if (this.saving) {
+				await this.saving
+				if (!this.dirty) return
+			}
+			if (!this.dirty) return
+			this.saving = this.doSave()
+			try {
+				await this.saving
+			} finally {
+				this.saving = null
+			}
+		},
+		async doSave() {
+			const title = this.title
+			const body = this.body
+			this.dirty = false
+			this.status = 'saving'
+			this.errorText = ''
+			try {
+				const result = await api.updateNote(this.note.id, { baseUpdatedTime: this.base, title, body })
+				if (result.conflictId) {
+					// Changed in another Joplin app: our text is now a conflict copy, the other version stays.
+					this.$emit('conflict', { conflictId: result.conflictId, note: result.note })
+					return
+				}
+				this.base = result.note.baseUpdatedTime
+				if (!this.dirty) this.status = 'saved'
+				this.$emit('saved', result.note)
+			} catch (e) {
+				this.dirty = true
+				this.status = 'error'
+				this.errorText = t('Could not save: {error}', { error: e.message })
+				if (e.status === 404) this.$emit('deleted')
+			}
+		},
+		async done() {
+			await this.save()
+			if (!this.dirty) this.$emit('done')
+		},
+		updatePreview(now = false) {
+			if (this.layout === 'editor') return
+			clearTimeout(this.previewTimer)
+			this.previewTimer = setTimeout(async () => {
+				const { nextcloudTheme, renderNote } = await import('../renderer.js')
+				this.previewHtml = await renderNote({ ...this.note, title: this.title, body: this.body }, nextcloudTheme())
+			}, now ? 0 : PREVIEW_DELAY_MS)
+		},
+		onBeforeUnload(event) {
+			if (this.dirty || this.saving) {
+				this.save()
+				event.preventDefault()
+				event.returnValue = ''
+			}
+		},
+	},
+}
+</script>
+
+<style scoped>
+.note-editor { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.note-editor__bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 20px; border-bottom: 1px solid var(--color-border); flex-wrap: wrap; }
+.note-editor__title { flex: 1 1 200px; font-size: 20px; font-weight: bold; margin: 0; border: 0; padding: 4px 0; background: transparent; color: var(--color-main-text); }
+.note-editor__title:focus { outline: none; box-shadow: 0 2px 0 var(--color-primary-element); }
+.note-editor__status { display: inline-flex; align-items: center; gap: 4px; color: var(--color-text-maxcontrast); font-size: 13px; }
+.note-editor__status--error { color: var(--color-error-text, var(--color-error)); font-weight: bold; }
+.note-editor__layouts { display: flex; gap: 2px; }
+.note-editor__panes { flex: 1; display: flex; min-height: 0; }
+.note-editor__code { flex: 1; min-width: 0; min-height: 0; position: relative; }
+.note-editor__loading { margin-top: 40px; }
+.note-editor__code :deep(.cm-editor), .note-editor__code :deep(.cm-editor.cm-focused) { outline: none !important; box-shadow: none !important; border: 0 !important; }
+.note-editor__preview { flex: 1; min-width: 0; border: 0; border-left: 1px solid var(--color-border); background: var(--color-main-background); }
+.note-editor--preview .note-editor__preview { border-left: 0; }
+</style>

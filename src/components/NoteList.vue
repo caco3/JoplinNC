@@ -16,6 +16,23 @@
 		<div class="note-list__header">
 			<span class="note-list__heading" :title="heading">{{ heading }}</span>
 			<span class="note-list__count">{{ notes.length }}</span>
+			<NcActions v-if="canCreate" :aria-label="t('New')" :force-menu="true">
+				<template #icon>
+					<NcIconSvgWrapper :path="mdiPlus" />
+				</template>
+				<NcActionButton :close-after-click="true" @click="$emit('create', false)">
+					<template #icon>
+						<NcIconSvgWrapper :path="mdiNoteTextOutline" />
+					</template>
+					{{ t('New note') }}
+				</NcActionButton>
+				<NcActionButton :close-after-click="true" @click="$emit('create', true)">
+					<template #icon>
+						<NcIconSvgWrapper :path="mdiCheckboxMarkedOutline" />
+					</template>
+					{{ t('New to-do') }}
+				</NcActionButton>
+			</NcActions>
 			<NcActions :aria-label="t('List options')" :force-menu="true">
 				<template #icon>
 					<NcIconSvgWrapper :path="mdiSortVariant" />
@@ -106,7 +123,7 @@
 <script>
 import {
 	mdiAlarm, mdiAlertOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiMagnify, mdiNoteTextOutline,
-	mdiSortAscending, mdiSortDescending, mdiSortVariant,
+	mdiPlus, mdiSortAscending, mdiSortDescending, mdiSortVariant,
 } from '@mdi/js'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActionCaption from '@nextcloud/vue/components/NcActionCaption'
@@ -143,12 +160,14 @@ export default {
 		showFolder: { type: Boolean, default: false },
 		/** Link of a note, so it can be opened in a new tab. */
 		hrefFor: { type: Function, default: () => '#' },
+		/** Show "New note" / "New to-do" (not in trash, conflicts or search results). */
+		canCreate: { type: Boolean, default: false },
 	},
-	emits: ['select', 'update:query', 'update:settings', 'retry', 'connection'],
+	emits: ['select', 'update:query', 'update:settings', 'retry', 'connection', 'create'],
 	data() {
 		return {
 			mdiAlarm, mdiAlertOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiMagnify, mdiNoteTextOutline,
-			mdiSortAscending, mdiSortDescending, mdiSortVariant,
+			mdiPlus, mdiSortAscending, mdiSortDescending, mdiSortVariant,
 		}
 	},
 	computed: {

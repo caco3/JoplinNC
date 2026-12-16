@@ -53,6 +53,9 @@ class ItemParser {
 			$props[$key] = trim(substr($line, $p + 1));
 		}
 
+		// Read bottom-up; restore the original order so the item can be written back unchanged.
+		$props = array_reverse($props, true);
+
 		if (!isset($props['type_']) || $props['type_'] === '') {
 			throw new \InvalidArgumentException('Joplin item without type_');
 		}

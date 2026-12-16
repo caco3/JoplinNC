@@ -327,8 +327,11 @@ class ItemRepository {
 			'todoDue' => (int)$row['todo_due'],
 			'isConflict' => (bool)$row['is_conflict'],
 			'deletedTime' => (int)$row['deleted_time'],
+			// Version marker for edits (Joplin's updated_time, not the user-visible time).
+			'baseUpdatedTime' => (int)$row['updated_time'],
 			'author' => $this->dec((string)($meta['author'] ?? '')),
 			'sourceUrl' => (string)($meta['source_url'] ?? ''),
+			'conflictOriginalId' => (string)($meta['conflict_original_id'] ?? ''),
 			'latitude' => (float)($meta['latitude'] ?? 0),
 			'longitude' => (float)($meta['longitude'] ?? 0),
 			'tags' => $this->tagsForNote($userId, $noteId),

@@ -104,6 +104,30 @@ class JoplinServerClient {
 		return $this->bodyAsString($response);
 	}
 
+	/** Creates or replaces a sync item (PUT …/content, like Joplin's FileApiDriverJoplinServer.put). */
+	public function putItemContent(string $name, string $content): void {
+		$response = $this->request('PUT', 'api/items/root:/' . $this->encodeName($name) . ':/content', rawBody: $content);
+		$this->throwOnError($response);
+	}
+
+	/**
+	 * Acquires (or refreshes) a lock, like Joplin's LockHandler.
+	 * Sync locks can be held by several clients at once; they only exclude exclusive locks
+	 * (taken by clients while they upgrade the sync target).
+	 * @param int $type 1 = sync, 2 = exclusive
+	 * @param int $clientType 1 = desktop, 2 = mobile, 3 = cli
+	 */
+	public function acquireLock(int $type, int $clientType, string $clientId): array {
+		return $this->requestJson('POST', 'api/locks', ['type' => $type, 'clientType' => $clientType, 'clientId' => $clientId]);
+	}
+
+	public function releaseLock(int $type, int $clientType, string $clientId): void {
+		$response = $this->request('DELETE', 'api/locks/' . $type . '_' . $clientType . '_' . rawurlencode($clientId));
+		if ($response->getStatusCode() !== 404) {
+			$this->throwOnError($response);
+		}
+	}
+
 	private function encodeName(string $name): string {
 		return implode('/', array_map('rawurlencode', explode('/', $name)));
 	}
@@ -127,7 +151,7 @@ class JoplinServerClient {
 	 * @param array<string, mixed>|null $body
 	 * @param array<string, string> $query
 	 */
-	private function request(string $method, string $path, ?array $body = null, array $query = [], bool $authenticated = true): IResponse {
+	private function request(string $method, string $path, ?array $body = null, array $query = [], bool $authenticated = true, ?string $rawBody = null): IResponse {
 		$headers = ['X-API-MIN-VERSION' => self::MIN_SERVER_VERSION];
 		if ($authenticated) {
 			if ($this->sessionId === '') {
@@ -143,6 +167,9 @@ class JoplinServerClient {
 		if ($body !== null) {
 			$options['body'] = json_encode($body, JSON_THROW_ON_ERROR);
 			$options['headers']['Content-Type'] = 'application/json';
+		} elseif ($rawBody !== null) {
+			$options['body'] = $rawBody;
+			$options['headers']['Content-Type'] = 'application/octet-stream';
 		}
 		$url = $this->baseUrl . '/' . $path;
 		if ($query !== []) {

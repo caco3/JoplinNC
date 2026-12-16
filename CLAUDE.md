@@ -15,8 +15,12 @@ desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPD
 - Joplin Server rejects requests whose Host does not match its APP_BASE_URL ("Invalid origin")
 
 ## Rules
-- Phases 0–2 are strictly read-only against Joplin Server. Writing (phase 3) must take Joplin's
-  sync lock and do conflict checks exactly like Joplin's Synchronizer.
+- All writes go through `WriteService`: Joplin sync lock (type 1, client type 1, per-user client id),
+  refuse when info.json says E2EE is on, re-read the remote item before uploading, and on a
+  title/body conflict upload the user's version as a conflict copy (`is_conflict`,
+  `conflict_original_id`) and keep the remote one — like Joplin's Synchronizer/handleConflictAction.
+- `ItemSerializer` must stay the exact inverse of `ItemParser`: run `php tests/roundtrip.php <dir>`
+  on a folder of real sync items (a backup) after changing either.
 - Never send credentials or session ids to the browser; store them via `CredentialStore` (ICrypto).
 - No browser-side storage of notes (public-PC use case); API responses with notes: `Cache-Control: no-store`.
 - Target Nextcloud 33–35, PHP 8.2 (dev server runs PHP 8.3 on FreeBSD with NFS home and

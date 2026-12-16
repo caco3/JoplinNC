@@ -81,10 +81,11 @@ export async function renderNote(note, theme) {
 <style>${katexCss}</style><style>${theme.appearance === 'dark' ? hljsDark : hljsLight}</style><style>${css}</style>
 <style>
 	html, body { margin: 0; padding: 0; }
-	#rendered-md { padding: 4px 20px 40px; }
+	#rendered-md { padding: 4px 20px 40px 32px; }
 	img { max-width: 100%; height: auto; }
 	.joplin-source { display: none; }
-	input[type=checkbox] { pointer-events: none; }
+	input[type=checkbox] { cursor: pointer; }
+	body.joplinnc-readonly input[type=checkbox] { pointer-events: none; }
 	mark.joplinnc-hit { background: #ffe066; color: #000; border-radius: 2px; }
 </style></head>
 <body><div id="rendered-md">${html}</div></body></html>`
