@@ -42,7 +42,7 @@ Rating: `+++` very good … `---` very poor · ⚠️ watch out · ❔ not check
 | | **JoplinNC** | **Official Joplin web app** | **Joplix** (Nextcloud app) |
 |---|---|---|---|
 | What runs where | Joplin client on the Nextcloud server; the browser only shows the result | Full Joplin client in the browser | Nextcloud app ❔ |
-| **What you need to run it** | `+` A Nextcloud (the app installs from the app list) plus a Joplin Server; WebDAV is planned | `-` ⚠️ A separate server that hosts the web app, or a paid Joplin Cloud subscription | `+` A Nextcloud ❔ |
+| **What you need to run it** | `+` A Nextcloud plus a Joplin Server; WebDAV is planned | `-` ⚠️ A separate server that hosts the web app, or a paid Joplin Cloud subscription | `+` A Nextcloud ❔ |
 | **First load on a new or public PC** | `+++` Instant: the server already has every note. About 220 KB of app code (compressed), plus about 500 KB when the first note is opened | `---` ⚠️ Must first sync **all** notes into the browser before it can be used. Takes minutes for larger collections | ❔ |
 | **Later loads** | `+++` Instant. The server syncs every 5 minutes, when the page opens and on demand (≈ 0.1 s when nothing changed) | `+` Syncs the changes since the last visit, if the browser still has the data | ❔ |
 | **Notes left on the computer** | `+++` None: notes are never stored in the browser, and responses are marked `no-store` | `---` ⚠️ A full copy of all notes stays in the browser's storage until it is cleared | ❔ |
