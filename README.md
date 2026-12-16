@@ -67,7 +67,17 @@ At the time of writing (December 2026), these are the ways to use Joplin notes i
 - End-to-end encryption in Joplin must be **off**
 - If the Joplin Server is on a local network address (e.g. `192.168.x.x`), the Nextcloud admin must allow that: `occ config:system:set allow_local_remote_servers --value true --type boolean`. Nextcloud blocks such connections by default to protect against server-side request forgery.
 
-Planned: WebDAV sync targets (for people without a Joplin Server), and Joplin sync folders stored in the same Nextcloud.
+## Roadmap
+
+- [ ] **draw.io diagrams**: create and edit diagrams, compatible with the Joplin draw.io plugin (in progress)
+- [ ] **End-to-end encryption**: read and write encrypted notes. The master key would have to be unlocked on the Nextcloud server, so the trade-offs need care
+- [ ] **WebDAV sync targets**, for people without a Joplin Server
+- [ ] **Joplin sync folder in the same Nextcloud**, read through Nextcloud's file API
+- [ ] Note history (Joplin revisions): view and restore older versions
+- [ ] Insert links to other notes; show backlinks
+- [ ] Admin settings page (draw.io editor address, sync interval)
+- [ ] Translations
+- [ ] Hardening and release on the Nextcloud App Store
 
 ## Not affiliated
 
