@@ -40,19 +40,19 @@ At the time of writing (December 2026), these are the ways to use Joplin notes i
 
 ✅ good · ⚠️ limited or watch out · ❌ poor or missing · ❔ not checked by us (corrections welcome)
 
-| | **JoplinNC** | **Official Joplin web app** | **Joplix** (Nextcloud app) |
-|---|---|---|---|
-| **What runs where** | ✅ Joplin client on the Nextcloud server; the browser only shows the result | ⚠️ Full Joplin client (the mobile app) in the browser, with all notes | ❔ Nextcloud app |
-| **What you need** | ⚠️ A Nextcloud plus a Joplin Server (WebDAV is planned) | ⚠️ A paid Joplin Cloud plan (hosted at app.joplincloud.com), or a self-hosted copy of the web app (static files served over HTTPS with cross-origin isolation headers; not officially documented) | ⚠️ A Nextcloud ❔ |
-| **First load on a new or public PC** | ✅ Instant: the server already has every note. About 220 KB of app code (compressed), plus about 500 KB when the first note is opened | ❌ Must first sync **all** notes into the browser before it can be used. Takes minutes for larger collections | ❔ |
-| **Later loads** | ✅ Instant. The server syncs every 5 minutes, when the page opens and on demand (≈ 0.1 s when nothing changed) | ✅ Syncs the changes since the last visit, if the browser still has the data | ❔ |
-| **Notes left on the computer** | ✅ None: notes are never stored in the browser, and responses are marked `no-store` | ❌ A full, unencrypted copy of all notes stays in the browser's storage until the site data is cleared | ❔ |
-| **Sync safety** | ✅ Uses Joplin's sync lock and makes conflict copies exactly like Joplin, so no change is silently lost | ✅ Same as all Joplin apps (it *is* a Joplin app) | ❌ Ignores Joplin's sync locks (checked in version 2026.11.65) |
-| **End-to-end encryption** | ❌ Not supported. E2EE must be off; writing is refused when it is on | ✅ Supported (keys are entered in the browser) | ❌ Not supported |
-| **Where your notes are readable** | ⚠️ Joplin Server **and** the Nextcloud server (database) | ⚠️ The sync target and every browser that was used | ⚠️ Joplin Server and the Nextcloud server ❔ |
-| **Login** | ✅ Nextcloud login (with Nextcloud's 2FA); the Joplin password stays on the server, encrypted | ⚠️ Sync target login in the browser | ✅ Nextcloud login |
-| **Layout** | ✅ Desktop-like, three panes | ⚠️ Mobile app layout | ❔ |
-| **Editing** | ✅ Markdown editor with live preview | ✅ Joplin's own editors | ❔ |
+| | **JoplinNC** | **Joplin web app, hosted** (Joplin Cloud) | **Joplin web app, self-hosted** | **Joplix** (Nextcloud app) |
+|---|---|---|---|---|
+| **What runs where** | ✅ Joplin client on the Nextcloud server; the browser only shows the result | ⚠️ Full Joplin client (the mobile app) in the browser, with all notes | ⚠️ Same as the hosted web app | ❔ Nextcloud app |
+| **What you need** | ⚠️ A Nextcloud plus a Joplin Server (WebDAV is planned) | ⚠️ A paid Joplin Cloud plan; runs at app.joplincloud.com | ⚠️ Build the web app from the Joplin sources and host it yourself (HTTPS and cross-origin isolation headers; not officially documented). No subscription; syncs with your own Joplin Server | ⚠️ A Nextcloud ❔ |
+| **First load on a new or public PC** | ✅ Instant: the server already has every note. About 220 KB of app code (compressed), plus about 500 KB when the first note is opened | ❌ Must first sync **all** notes into the browser before it can be used. Takes minutes for larger collections | ❌ Same as the hosted web app | ❔ |
+| **Later loads** | ✅ Instant. The server syncs every 5 minutes, when the page opens and on demand (≈ 0.1 s when nothing changed) | ✅ Syncs the changes since the last visit, if the browser still has the data | ✅ Same as the hosted web app | ❔ |
+| **Notes left on the computer** | ✅ None: notes are never stored in the browser, and responses are marked `no-store` | ❌ A full, unencrypted copy of all notes stays in the browser's storage until the site data is cleared | ❌ Same as the hosted web app | ❔ |
+| **Sync safety** | ✅ Uses Joplin's sync lock and makes conflict copies exactly like Joplin, so no change is silently lost | ✅ Same as all Joplin apps (it *is* a Joplin app) | ✅ Same as the hosted web app | ❌ Ignores Joplin's sync locks (checked in version 2026.11.65) |
+| **End-to-end encryption** | ❌ Not supported. E2EE must be off; writing is refused when it is on | ✅ Supported (keys are entered in the browser) | ✅ Supported | ❌ Not supported |
+| **Where your notes are readable** | ⚠️ Joplin Server **and** the Nextcloud server (database) | ⚠️ The sync target and every browser that was used | ⚠️ Your sync target and every browser that was used | ⚠️ Joplin Server and the Nextcloud server ❔ |
+| **Login** | ✅ Nextcloud login (with Nextcloud's 2FA); the Joplin password stays on the server, encrypted | ⚠️ Sync target login in the browser | ⚠️ Sync target login in the browser; can be put behind your own reverse proxy login | ✅ Nextcloud login |
+| **Layout** | ✅ Desktop-like, three panes | ⚠️ Mobile app layout | ⚠️ Mobile app layout | ❔ |
+| **Editing** | ✅ Markdown editor with live preview | ✅ Joplin's own editors | ✅ Joplin's own editors | ❔ |
 
 ### Security notes
 
