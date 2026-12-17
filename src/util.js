@@ -74,3 +74,16 @@ export function toggleTask(body, index) {
 	}
 	return null
 }
+
+/**
+ * Markdown link to another note, as Joplin writes it: [Title](:/id).
+ * Brackets and backslashes in the text are escaped so the link stays intact.
+ *
+ * @param {string} text link text
+ * @param {string} id note id (32 hex characters)
+ * @return {string}
+ */
+export function noteLink(text, id) {
+	const label = (text || '').replace(/\s+/g, ' ').trim().replace(/([\\[\]])/g, '\\$1')
+	return `[${label || id}](:/${id})`
+}

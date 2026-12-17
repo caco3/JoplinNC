@@ -207,6 +207,24 @@
 						</li>
 					</ul>
 				</div>
+				<div v-if="backlinks.length" class="note-view__attachments note-view__backlinks">
+					<button type="button"
+						class="note-view__attachments-toggle"
+						:aria-expanded="showBacklinks ? 'true' : 'false'"
+						@click="showBacklinks = !showBacklinks">
+						<NcIconSvgWrapper :path="showBacklinks ? mdiChevronDown : mdiChevronRight" :size="16" inline />
+						<NcIconSvgWrapper :path="mdiLinkVariant" :size="16" inline />
+						{{ n('Linked from {n} note', 'Linked from {n} notes', backlinks.length) }}
+					</button>
+					<ul v-if="showBacklinks" class="note-view__attachment-list">
+						<li v-for="link in backlinks" :key="link.id">
+							<a href="#" @click.prevent="$emit('open-note', link.id)">
+								<NcIconSvgWrapper :path="mdiNoteTextOutline" :size="16" inline />
+								{{ link.title || t('Untitled') }}
+							</a>
+						</li>
+					</ul>
+				</div>
 			</header>
 			<div v-if="rendering && !html" class="note-view__loading">
 				<NcLoadingIcon />
@@ -231,7 +249,7 @@ import {
 	mdiAlarm, mdiAlarmOff, mdiClose, mdiDeleteForeverOutline, mdiTagPlusOutline, mdiDeleteOutline, mdiDeleteRestore, mdiFolderMoveOutline, mdiPencilOutline, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
 	mdiChevronRight, mdiDownload, mdiFileDocumentOutline, mdiFileImageOutline, mdiFileMusicOutline,
 	mdiFileOutline, mdiFilePdfBox, mdiFileVideoOutline, mdiFolderOutline, mdiMapMarkerOutline, mdiNoteTextOutline,
-	mdiOpenInNew, mdiPaperclip, mdiTagOutline,
+	mdiOpenInNew, mdiPaperclip, mdiTagOutline, mdiLinkVariant,
 } from '@mdi/js'
 import { translatePlural } from '@nextcloud/l10n'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
@@ -286,6 +304,8 @@ export default {
 			rendering: false,
 			renderedId: '',
 			showAttachments: false,
+			showBacklinks: false,
+			mdiLinkVariant,
 			dueDraft: null,
 			mdiAlarm, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
 			mdiChevronRight, mdiDownload, mdiFolderOutline, mdiMapMarkerOutline, mdiNoteTextOutline, mdiOpenInNew,
@@ -308,6 +328,9 @@ export default {
 		},
 		attachments() {
 			return Object.values(this.note?.resources || {})
+		},
+		backlinks() {
+			return this.note?.backlinks || []
 		},
 		safeSourceUrl() {
 			const url = this.note?.sourceUrl || ''

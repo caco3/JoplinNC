@@ -42,6 +42,14 @@
 					<NcIconSvgWrapper v-else :path="mdiPaperclip" />
 				</template>
 			</NcButton>
+			<NcButton variant="tertiary"
+				:aria-label="t('Link to note')"
+				:title="t('Insert a link to another note')"
+				@click="linking = true">
+				<template #icon>
+					<NcIconSvgWrapper :path="mdiLinkVariant" />
+				</template>
+			</NcButton>
 			<NcButton v-if="drawioEnabled"
 				variant="tertiary"
 				:aria-label="t('Diagram')"
@@ -72,6 +80,10 @@
 				:title="t('Preview')"
 				@load="onPreviewLoad" />
 		</div>
+		<NoteLinkDialog v-if="linking"
+			:exclude-id="note.id"
+			@pick="insertNoteLink"
+			@close="closeLinking" />
 		<DiagramDialog v-if="diagram"
 			:data="diagram.data"
 			:save="saveDiagram"
@@ -80,7 +92,7 @@
 </template>
 
 <script>
-import { mdiDraw, mdiEyeOutline, mdiPaperclip, mdiPencilOutline, mdiViewSplitVertical } from '@mdi/js'
+import { mdiDraw, mdiEyeOutline, mdiLinkVariant, mdiPaperclip, mdiPencilOutline, mdiViewSplitVertical } from '@mdi/js'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
@@ -88,7 +100,8 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { api } from '../api.js'
 import { clickedDiagramId, diagramIdIn, diagramLink, drawioUrl, LINK_RE, loadDiagram, markDiagrams, saveDiagram } from '../drawio.js'
 import DiagramDialog from './DiagramDialog.vue'
-import { t } from '../util.js'
+import NoteLinkDialog from './NoteLinkDialog.vue'
+import { noteLink, t } from '../util.js'
 
 /** Save this long after the last keystroke. */
 const SAVE_DELAY_MS = 1500
@@ -102,7 +115,7 @@ const loadEditor = () => {
 
 export default {
 	name: 'NoteEditor',
-	components: { DiagramDialog, NcButton, NcIconSvgWrapper, NcLoadingIcon, NcNoteCard },
+	components: { DiagramDialog, NoteLinkDialog, NcButton, NcIconSvgWrapper, NcLoadingIcon, NcNoteCard },
 	props: {
 		note: { type: Object, required: true },
 	},
@@ -127,7 +140,8 @@ export default {
 			/** draw.io diagram being edited: { id (null for a new one), data, title } */
 			diagram: null,
 			drawioEnabled: !!drawioUrl(),
-			mdiDraw, mdiEyeOutline, mdiPaperclip, mdiPencilOutline, mdiViewSplitVertical,
+			linking: false,
+			mdiDraw, mdiEyeOutline, mdiLinkVariant, mdiPaperclip, mdiPencilOutline, mdiViewSplitVertical,
 		}
 	},
 	computed: {
@@ -275,6 +289,15 @@ export default {
 				this.editor?.insert(diagramLink(resource.id) + '\n\n')
 			}
 			this.diagram = { ...this.diagram, id: resource.id, title: resource.title }
+		},
+		insertNoteLink({ id, title }) {
+			this.linking = false
+			const text = this.editor?.selectedText() || title
+			this.editor?.insert(noteLink(text, id))
+		},
+		closeLinking() {
+			this.linking = false
+			this.editor?.focus()
 		},
 		closeDiagram() {
 			this.diagram = null

@@ -337,7 +337,36 @@ class ItemRepository {
 			'tags' => $this->tagsForNote($userId, $noteId),
 			'resources' => (object)$resources,
 			'linkedNotes' => (object)$linkedNotes,
+			'backlinks' => $this->backlinks($userId, $noteId),
 		];
+	}
+
+	/**
+	 * Notes that link to this note ([text](:/id)), not in the trash, newest first.
+	 * @return list<array{id: string, title: string}>
+	 */
+	public function backlinks(string $userId, string $noteId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('item_id', 'title', 'body')
+			->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_NOTE, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('is_conflict', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->neq('item_id', $qb->createNamedParameter($noteId)))
+			->andWhere($qb->expr()->iLike('body', $qb->createNamedParameter('%:/' . $this->db->escapeLikeParameter($noteId) . '%')))
+			->orderBy('user_updated_time', 'DESC')
+			->setMaxResults(100);
+		$links = [];
+		$r = $qb->executeQuery();
+		while ($row = $r->fetch()) {
+			// Only real links: (:/id) or (:/id#anchor), not the id inside other text.
+			if (preg_match('/\]\(\s*:\/' . $noteId . '(?:#[^)\s]*)?\s*(?:"[^"]*")?\)/i', $this->dec($row['body']))) {
+				$links[] = ['id' => $row['item_id'], 'title' => $this->dec($row['title'])];
+			}
+		}
+		$r->closeCursor();
+		return $links;
 	}
 
 	/** All tags, used or not (for suggestions). */

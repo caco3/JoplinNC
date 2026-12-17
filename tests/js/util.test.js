@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { formatSize, isOverdue, toggleTask } from '../../src/util.js'
+import { formatSize, isOverdue, noteLink, toggleTask } from '../../src/util.js'
 
 describe('toggleTask', () => {
 	const body = [
@@ -58,5 +58,19 @@ describe('formatSize', () => {
 		expect(formatSize(500)).toBe('500 B')
 		expect(formatSize(1536)).toBe('1.5 KB')
 		expect(formatSize(20 * 1024 * 1024)).toBe('20 MB')
+	})
+})
+
+describe('noteLink', () => {
+	const id = '0123456789abcdef0123456789abcdef'
+	it('writes a Joplin note link', () => {
+		expect(noteLink('Shopping list', id)).toBe(`[Shopping list](:/${id})`)
+	})
+	it('escapes brackets and backslashes', () => {
+		expect(noteLink('a [b] c\\d', id)).toBe(`[a \\[b\\] c\\\\d](:/${id})`)
+	})
+	it('falls back to the id and folds line breaks', () => {
+		expect(noteLink('  ', id)).toBe(`[${id}](:/${id})`)
+		expect(noteLink('one\ntwo', id)).toBe(`[one two](:/${id})`)
 	})
 })
