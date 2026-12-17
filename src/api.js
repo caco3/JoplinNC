@@ -17,6 +17,9 @@ async function call(method, path, data, params) {
 
 export const api = {
 	state: () => call('get', '/api/state'),
+	unlock: (password) => call('post', '/api/e2ee/unlock', { password }),
+	lock: () => call('post', '/api/e2ee/lock'),
+	decrypt: () => call('post', '/api/e2ee/decrypt'),
 	sync: () => call('post', '/api/sync'),
 	resetSync: () => call('post', '/api/sync/reset'),
 	folders: () => call('get', '/api/folders'),

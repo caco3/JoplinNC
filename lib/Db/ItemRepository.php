@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace OCA\JoplinNC\Db;
 
+use OCA\JoplinNC\Service\E2eeSession;
 use OCA\JoplinNC\Service\ItemParser;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
@@ -31,8 +32,17 @@ class ItemRepository {
 
 	private bool $escape4Byte;
 
+	/** Values of the e2ee column, see Version000800Date20261217200000. */
+	public const PLAIN = 0;
+	public const PENDING = 1;
+	public const SEALED = 2;
+
+	/** @var array<string, bool> user id => has sealed items (cached per request) */
+	private array $hasSealed = [];
+
 	public function __construct(
 		private IDBConnection $db,
+		private E2eeSession $e2ee,
 	) {
 		$this->escape4Byte = !$db->supports4ByteText();
 	}
@@ -48,14 +58,29 @@ class ItemRepository {
 
 	public function dec(?string $text): string {
 		$text = (string)$text;
+		if (E2eeSession::isSealed($text)) {
+			// Decrypted end-to-end encrypted content: readable only while unlocked.
+			return $this->dec($this->e2ee->open($text) ?? '');
+		}
 		if (!$this->escape4Byte || !str_contains($text, self::ESC)) {
 			return $text;
 		}
 		return preg_replace_callback('/\x{E000}([0-9A-F]{1,6});/u', fn ($m) => mb_chr((int)hexdec($m[1]), 'UTF-8'), $text) ?? $text;
 	}
 
-	/** Inserts or replaces one parsed Joplin item. */
-	public function upsert(string $userId, array $item): void {
+	/** Properties of a row (JSON in the meta column). */
+	public function meta(array $row): array {
+		$meta = json_decode($this->dec($row['meta'] ?? ''), true);
+		return is_array($meta) ? $meta : [];
+	}
+
+	/**
+	 * Inserts or replaces one parsed Joplin item.
+	 * $e2ee: PLAIN; PENDING for an encrypted item as received (kept until it can be decrypted);
+	 * SEALED for a decrypted item of an encrypted sync target: its content is stored sealed
+	 * with the session's data key (requires an unlocked session).
+	 */
+	public function upsert(string $userId, array $item, int $e2ee = self::PLAIN): void {
 		$row = [
 			'user_id' => $userId,
 			'item_id' => $item['id'],
@@ -80,6 +105,20 @@ class ItemRepository {
 		unset($meta['title'], $meta['body']);
 		// Default JSON escaping keeps this ASCII-only, so it is safe without utf8mb4.
 		$row['meta'] = json_encode($meta, JSON_UNESCAPED_SLASHES);
+		$row['e2ee'] = $e2ee;
+		if ($e2ee === self::SEALED) {
+			// Sealed values are base64, so they are safe without utf8mb4 too.
+			$row['title'] = $this->e2ee->seal((string)($item['title'] ?? ''));
+			if (isset($item['body'])) {
+				$row['body'] = $this->e2ee->seal((string)$item['body']);
+			}
+			$row['meta'] = $this->e2ee->seal($row['meta']);
+			if (isset($row['mime'])) {
+				$row['mime'] = $this->e2ee->seal($row['mime']);
+			}
+			$row['file_extension'] = ''; // in meta; too short a column for a sealed value
+			$this->hasSealed[$userId] = true;
+		}
 
 		$this->db->beginTransaction();
 		try {
@@ -109,6 +148,7 @@ class ItemRepository {
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete(self::TABLE)->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)));
 		$qb->executeStatement();
+		unset($this->hasSealed[$userId]);
 	}
 
 	/** @return array<int, int> item_type => count (ignores trashed items) */
@@ -134,7 +174,7 @@ class ItemRepository {
 		$counts = $this->countGrouped($userId, ItemParser::TYPE_NOTE, 'parent_id');
 		$folders = [];
 		foreach ($this->select($userId, ItemParser::TYPE_FOLDER, ['item_id', 'parent_id', 'title', 'sort_order', 'meta']) as $row) {
-			$meta = json_decode((string)$row['meta'], true) ?: [];
+			$meta = $this->meta($row);
 			$folders[] = [
 				'id' => $row['item_id'],
 				'parentId' => (string)$row['parent_id'],
@@ -176,13 +216,18 @@ class ItemRepository {
 		$sort = $filter['sort'] ?? 'updated';
 		$desc = $filter['desc'] ?? ($sort !== 'title');
 		$words = array_values(array_filter(preg_split('/\s+/', trim($filter['query'] ?? '')) ?: [], fn ($w) => $w !== ''));
+		// Sealed (end-to-end encrypted) notes can only be searched after decrypting them.
+		$searchInPhp = $words !== [] && $this->hasSealed($userId);
 
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('item_id', 'parent_id', 'title', 'body', 'created_time', 'updated_time', 'user_updated_time', 'deleted_time', 'is_todo', 'todo_completed', 'todo_due', 'is_conflict', 'meta')
 			->from(self::TABLE)
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
 			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_NOTE, IQueryBuilder::PARAM_INT)))
-			->setMaxResults($limit);
+			->andWhere($qb->expr()->neq('e2ee', $qb->createNamedParameter(self::PENDING, IQueryBuilder::PARAM_INT)));
+		if (!$searchInPhp) {
+			$qb->setMaxResults($limit);
+		}
 		if ($view === 'trash') {
 			$qb->andWhere($qb->expr()->gt('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
 		} else {
@@ -210,7 +255,7 @@ class ItemRepository {
 				$qb->expr()->eq('todo_completed', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)),
 			));
 		}
-		foreach ($words as $word) {
+		foreach ($searchInPhp ? [] : $words as $word) {
 			$like = '%' . $this->db->escapeLikeParameter($this->enc($word)) . '%';
 			$qb->andWhere($qb->expr()->orX(
 				$qb->expr()->iLike('title', $qb->createNamedParameter($like)),
@@ -222,7 +267,18 @@ class ItemRepository {
 		$r = $qb->executeQuery();
 		while ($row = $r->fetch()) {
 			$title = $this->dec($row['title']);
-			$meta = json_decode((string)$row['meta'], true) ?: [];
+			if ($searchInPhp) {
+				$body = $this->dec($row['body']);
+				foreach ($words as $w) {
+					if (mb_stripos($title, $w) === false && mb_stripos($body, $w) === false) {
+						continue 2;
+					}
+				}
+				if (count($notes) >= $limit) {
+					break;
+				}
+			}
+			$meta = $this->meta($row);
 			$notes[] = [
 				'id' => $row['item_id'],
 				'parentId' => (string)$row['parent_id'],
@@ -288,7 +344,7 @@ class ItemRepository {
 			return null;
 		}
 		$body = $this->dec($row['body']);
-		$meta = json_decode((string)$row['meta'], true) ?: [];
+		$meta = $this->meta($row);
 		preg_match_all('/:\/([a-f0-9]{32})/i', $body, $m);
 		$ids = array_values(array_unique(array_map('strtolower', $m[1])));
 
@@ -296,7 +352,7 @@ class ItemRepository {
 		$linkedNotes = [];
 		if ($ids !== []) {
 			$qb = $this->db->getQueryBuilder();
-			$qb->select('item_id', 'item_type', 'title', 'mime', 'file_extension', 'size', 'updated_time')
+			$qb->select('item_id', 'item_type', 'title', 'mime', 'file_extension', 'size', 'updated_time', 'meta')
 				->from(self::TABLE)
 				->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
 				->andWhere($qb->expr()->in('item_id', $qb->createNamedParameter($ids, IQueryBuilder::PARAM_STR_ARRAY)));
@@ -306,8 +362,8 @@ class ItemRepository {
 					$resources[$res['item_id']] = [
 						'id' => $res['item_id'],
 						'title' => $this->dec($res['title']),
-						'mime' => (string)$res['mime'],
-						'fileExtension' => (string)$res['file_extension'],
+						'mime' => $this->dec($res['mime']),
+						'fileExtension' => (string)$res['file_extension'] ?: (string)($this->meta($res)['file_extension'] ?? ''),
 						'size' => (int)$res['size'],
 						'updatedTime' => (int)$res['updated_time'],
 					];
@@ -358,15 +414,22 @@ class ItemRepository {
 			->andWhere($qb->expr()->eq('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('is_conflict', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->neq('item_id', $qb->createNamedParameter($noteId)))
-			->andWhere($qb->expr()->iLike('body', $qb->createNamedParameter('%:/' . $this->db->escapeLikeParameter($noteId) . '%')))
-			->orderBy('user_updated_time', 'DESC')
-			->setMaxResults(100);
+			->andWhere($qb->expr()->neq('e2ee', $qb->createNamedParameter(self::PENDING, IQueryBuilder::PARAM_INT)))
+			->orderBy('user_updated_time', 'DESC');
+		$sealed = $this->hasSealed($userId);
+		if (!$sealed) {
+			$qb->andWhere($qb->expr()->iLike('body', $qb->createNamedParameter('%:/' . $this->db->escapeLikeParameter($noteId) . '%')))
+				->setMaxResults(100);
+		}
 		$links = [];
 		$r = $qb->executeQuery();
 		while ($row = $r->fetch()) {
 			// Only real links: (:/id) or (:/id#anchor), not the id inside other text.
 			if (preg_match('/\]\(\s*:\/' . $noteId . '(?:#[^)\s]*)?\s*(?:"[^"]*")?\)/i', $this->dec($row['body']))) {
 				$links[] = ['id' => $row['item_id'], 'title' => $this->dec($row['title'])];
+				if (count($links) >= 100) {
+					break;
+				}
 			}
 		}
 		$r->closeCursor();
@@ -465,7 +528,7 @@ class ItemRepository {
 		$out = [];
 		$r = $qb->executeQuery();
 		while ($row = $r->fetch()) {
-			$meta = json_decode((string)$row['meta'], true) ?: [];
+			$meta = $this->meta($row);
 			if ((int)($meta['item_type'] ?? 1) !== ItemParser::TYPE_NOTE) {
 				continue;
 			}
@@ -484,6 +547,53 @@ class ItemRepository {
 		// Stable sort, like SQLite returns rows with the same time in insertion order.
 		usort($out, fn ($a, $b) => $a['itemUpdatedTime'] <=> $b['itemUpdatedTime'] ?: $a['updatedTime'] <=> $b['updatedTime']);
 		return $out;
+	}
+
+	/** Whether the user has decrypted end-to-end encrypted items (cached per request). */
+	public function hasSealed(string $userId): bool {
+		if (!isset($this->hasSealed[$userId])) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('item_id')->from(self::TABLE)
+				->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+				->andWhere($qb->expr()->eq('e2ee', $qb->createNamedParameter(self::SEALED, IQueryBuilder::PARAM_INT)))
+				->setMaxResults(1);
+			$r = $qb->executeQuery();
+			$this->hasSealed[$userId] = $r->fetch() !== false;
+			$r->closeCursor();
+		}
+		return $this->hasSealed[$userId];
+	}
+
+	/**
+	 * Encrypted items waiting to be decrypted.
+	 * @return list<array{item_id: string, meta: string}>
+	 */
+	public function pending(string $userId, int $limit): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('item_id', 'meta')->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('e2ee', $qb->createNamedParameter(self::PENDING, IQueryBuilder::PARAM_INT)))
+			->orderBy('id')
+			->setMaxResults($limit);
+		return $qb->executeQuery()->fetchAll();
+	}
+
+	public function countPending(string $userId): int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->count('*'))->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('e2ee', $qb->createNamedParameter(self::PENDING, IQueryBuilder::PARAM_INT)));
+		return (int)$qb->executeQuery()->fetchOne();
+	}
+
+	/** Forgets all end-to-end encrypted items of a user (e.g. when the master key changed). */
+	public function deleteEncrypted(string $userId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->gt('e2ee', $qb->createNamedParameter(self::PLAIN, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+		$this->hasSealed[$userId] = false;
 	}
 
 	public function find(string $userId, string $itemId): ?array {
@@ -570,6 +680,7 @@ class ItemRepository {
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
 			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter($type, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->neq('e2ee', $qb->createNamedParameter(self::PENDING, IQueryBuilder::PARAM_INT)))
 			->groupBy($column);
 		if ($withoutConflicts && $type === ItemParser::TYPE_NOTE) {
 			$qb->andWhere($qb->expr()->eq('is_conflict', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
@@ -589,7 +700,8 @@ class ItemRepository {
 		$qb->select(...$columns)->from(self::TABLE)
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
 			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter($type, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+			->andWhere($qb->expr()->eq('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->neq('e2ee', $qb->createNamedParameter(self::PENDING, IQueryBuilder::PARAM_INT)));
 		$r = $qb->executeQuery();
 		while ($row = $r->fetch()) {
 			yield $row;

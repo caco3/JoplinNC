@@ -43,6 +43,17 @@ desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPD
   before restoring a version (Joplin's own RevisionService ignores changes that arrive by sync).
 - SyncService::SCAN_VERSION: raise it to re-read all items once after an update (used for revisions in 0.7.0).
 
+## End-to-end encryption
+
+- JoplinCrypto: port of Joplin's EncryptionService (KeyV1/StringKeyV1/StringV1/FileV1 = AES-256-GCM + PBKDF2-SHA512;
+  SJCL1a/1b/3/4 = AES-CCM; OCB2 methods SJCL/SJCL2 unsupported). Writes StringV1/FileV1 only.
+- Rows: e2ee 0 plain, 1 pending (outer encrypted item in meta, decrypted when unlocked), 2 sealed
+  (title/body/meta/mime sealed with HKDF(master key, user) via E2eeSession; ItemRepository::dec() opens them).
+- Master keys live only in the Nextcloud session (E2eeSession, unlock/lock need #[UseSession]).
+- Search/backlinks with sealed rows are done in PHP (no SQL LIKE on ciphertext).
+- Test vectors: tests/fixtures/e2ee (Joplin CLI, password Geheim-Test-1). Joplin CLI test profile:
+  /media/data/nc-vms/joplix-test/profile-e2ee (WebDAV folder admin/files/JoplinE2EE on the VM).
+
 ## Sync backends
 Keep Joplin-specific sync logic behind an interface so more backends can be added:
 1. **Joplin Server** (`JoplinServerClient`): delta API, `api/locks`

@@ -55,8 +55,8 @@
 				type="success"
 				:text="t('Connected. {n} items in the sync target.', { n: result.counts.items })" />
 			<NcNoteCard v-if="result && result.info && result.info.e2ee"
-				type="warning"
-				:text="t('End-to-end encryption is enabled in Joplin. JoplinNC cannot read encrypted notes yet.')" />
+				type="info"
+				:text="t('End-to-end encryption is enabled in Joplin. After syncing, JoplinNC asks for your master password once per session.')" />
 		</form>
 	</NcDialog>
 </template>

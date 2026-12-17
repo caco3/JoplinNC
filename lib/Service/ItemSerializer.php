@@ -110,6 +110,23 @@ class ItemSerializer {
 		return $item;
 	}
 
+	/**
+	 * The item as uploaded to an encrypted target (BaseItem.serializeForSync()): all properties
+	 * empty except ids and times, the rest is in encryption_cipher_text.
+	 */
+	public function encryptedItem(array $item, string $cipherText): array {
+		$type = (int)$item['type_'];
+		$keep = ['id', 'note_id', 'tag_id', 'parent_id', 'share_id', 'updated_time', 'deleted_time', 'is_locked', 'extracted_resource_ids'];
+		$out = [];
+		foreach (self::FIELDS[$type] as $field) {
+			$out[$field] = in_array($field, $keep, true) && array_key_exists($field, $item) ? $item[$field] : '';
+		}
+		$out['encryption_cipher_text'] = $cipherText;
+		$out['encryption_applied'] = 1;
+		$out['type_'] = $type;
+		return $out;
+	}
+
 	/** Same as BaseItem.serialize_format(). */
 	private function format(string $key, mixed $value): string {
 		if (in_array($key, self::TIME_FIELDS, true)) {

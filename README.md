@@ -35,6 +35,7 @@ JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcl
 - Move notes to another notebook; move notes and whole notebooks to the trash and back; delete for good
 - Note history: older versions saved by Joplin (and by JoplinNC before it changes a note) can be viewed and restored; the history is shared with the Joplin apps
 - Links between notes: pick a note to link to while editing; each note lists the notes that link to it ("Linked from")
+- End-to-end encrypted notes (Joplin E2EE): unlock with the master password once per session, then read, search and edit as usual; changes are encrypted before upload
 - Links to notebooks and notes work with reload, bookmarks, the back button and new tabs
 
 ## How it compares
@@ -53,7 +54,7 @@ At the time of writing (December 2026), these are the ways to use Joplin notes i
 | **Later loads** | ✅ Instant. The server syncs in the background (every 5 minutes by default), when the page opens and on demand (≈ 0.1 s when nothing changed) | ✅ Syncs the changes since the last visit, if the browser still has the data | ✅ Same as the hosted web app | ❌ The full text of all notes again on every load; the server re-reads every note on each request (3000 notes: about 11 s to open a note, 18 s to save one) |
 | **Notes left on the computer** | ✅ None: notes are never stored in the browser, and responses are marked `no-store` | ❌ A full, unencrypted copy of all notes stays in the browser's storage until the site data is cleared | ❌ Same as the hosted web app | ❌ The full text of all notes and the last 30 opened notes stay in the browser's localStorage until you log out of Nextcloud |
 | **Sync safety** | ✅ Re-reads each note before saving and makes conflict copies exactly like Joplin, so no change is silently lost | ✅ Same as all Joplin apps (it *is* a Joplin app) | ✅ Same as the hosted web app | ⚠️ No conflict copies: if a note changed elsewhere, saving is refused and you have to copy your text by hand. Keeps backup copies inside the Joplin sync folder that are never cleaned up |
-| **End-to-end encryption** | ❌ Not supported. E2EE must be off; writing is refused when it is on | ✅ Supported (keys are entered in the browser) | ✅ Supported | ❌ Not supported |
+| **End-to-end encryption** | ✅ Supported: the master password is asked once per session and kept only in it; notes stay encrypted in the Nextcloud database. While unlocked, the Nextcloud server decrypts the notes to show them | ✅ Supported (keys are entered in the browser) | ✅ Supported | ❌ Not supported |
 | **Where your notes are readable** | ⚠️ Joplin Server **and** the Nextcloud server (database) | ⚠️ The sync target and every browser that was used | ⚠️ Your sync target and every browser that was used | ⚠️ The Nextcloud server: the sync folder, plus a full-text index and backup copies of edited notes in your files |
 | **Login** | ✅ Nextcloud login (with Nextcloud's 2FA); the Joplin Server password stays on the server, encrypted, and never reaches the browser | ⚠️ Sync target login in the browser | ⚠️ Sync target login in the browser; can be put behind your own reverse proxy login | ✅ Nextcloud login (with Nextcloud's 2FA); no Joplin password needed, it reads your files directly |
 | **Layout** | ✅ Desktop-like, three panes | ⚠️ Mobile app layout | ⚠️ Mobile app layout | ✅ Desktop-like, three columns (German only) |
@@ -61,7 +62,8 @@ At the time of writing (December 2026), these are the ways to use Joplin notes i
 
 ### Security notes
 
-- **Trust:** JoplinNC is a good fit when you already trust your Nextcloud server with your files. The Nextcloud server stores a readable copy of your notes, and its administrators could read them. If that is not acceptable, use Joplin's end-to-end encryption with a Joplin client instead.
+- **Trust:** JoplinNC is a good fit when you already trust your Nextcloud server with your files. Without end-to-end encryption, the Nextcloud server stores a readable copy of your notes, and its administrators could read them.
+- **End-to-end encryption:** with Joplin's E2EE on, the Nextcloud database only holds encrypted notes. Notes that arrive while you are away are stored as Joplin encrypted them; once decrypted, their content is stored sealed with a key derived from your master key (AES-256-GCM). Titles, text, attachments and all other note properties stay encrypted; ids, the notebook structure, time stamps and to-do flags are stored readable for sorting (Joplin itself keeps ids and time stamps readable too). The master password is asked once per Nextcloud session and the unlocked key is kept only in that session (Nextcloud encrypts session data with a key held by your browser); log out or press *Lock* to forget it. While unlocked, the Nextcloud server decrypts notes to show them, so it must be trusted during use. Master keys from before 2020 (OCB2) are not supported: upgrade them in Joplin desktop.
 - **Credentials:** the Joplin Server password is stored with Nextcloud's encryption (`ICrypto`) and is never sent to the browser.
 - **Rendering:** note HTML is sanitised (DOMPurify) and shown in a sandboxed frame that cannot run scripts. Attachments are served with `nosniff`, and only images, PDF, audio and video are shown inline. Everything else is downloaded.
 - **Public computers:** close the tab and log out of Nextcloud when you are done. Only the app's program code ends up in the browser cache, never notes or attachments.
@@ -72,7 +74,7 @@ At the time of writing (December 2026), these are the ways to use Joplin notes i
 - A Joplin sync target the Nextcloud server can reach (Joplin sync data version 3, i.e. Joplin 2.x and later):
   - **Joplin Server**: its URL, e-mail and password
   - **WebDAV / Nextcloud**: the WebDAV URL of the folder Joplin syncs to (for a Nextcloud: `https://cloud.example.com/remote.php/dav/files/<user>/<folder>`), user name and password (an app password if you use two-factor authentication). It can be this same Nextcloud
-- End-to-end encryption in Joplin must be **off**
+- With end-to-end encryption: all Joplin apps on version 3.1 or later (JoplinNC writes with Joplin's current encryption methods)
 - If the sync target is on a local network address (e.g. `192.168.x.x`, or `localhost` for this same Nextcloud behind a local name), the Nextcloud admin must allow that: `occ config:system:set allow_local_remote_servers --value true --type boolean`. Nextcloud blocks such connections by default to protect against server-side request forgery.
 
 ### Admin settings
@@ -86,7 +88,7 @@ The same with occ: `occ config:app:set joplinnc drawio_url --value https://drawi
 
 ## Roadmap
 
-- [ ] **End-to-end encryption**: read and write encrypted notes. Notes stay encrypted in the Nextcloud database; the master password is asked for when the app is opened (like KeePassNC) and the unlocked key is kept only for that session, never stored. While unlocked, the Nextcloud server decrypts notes to show them, so the server must still be trusted during use. Search inside encrypted notes needs a solution
+- [x] **End-to-end encryption**: read and write encrypted notes, master password per session (like KeePassNC)
 - [ ] **Joplin sync folder in the same Nextcloud** read directly through Nextcloud's file API (works today over WebDAV; directly it would need no password and be faster)
 - [x] Note history (Joplin revisions): view and restore older versions
 - [x] Insert links to other notes; show backlinks

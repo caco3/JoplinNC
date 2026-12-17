@@ -36,6 +36,7 @@ class SyncService {
 		private ILockingProvider $locking,
 		private LoggerInterface $logger,
 		private TargetState $targetState,
+		private E2eeService $e2ee,
 	) {
 	}
 
@@ -57,11 +58,14 @@ class SyncService {
 		try {
 			$client = $this->clients->forUser($userId);
 			$this->rescanIfOutdated($userId);
+			$this->e2ee->rememberInfo($userId, $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getInfo()));
 			if ($client instanceof WebDavClient) {
 				[$done, $changed] = $this->syncWebDav($userId, $client, $started, $maxSeconds);
 			} else {
 				[$done, $changed] = $this->syncJoplinServer($userId, $client, $started, $maxSeconds);
 			}
+			// Items received before the user unlocked (e.g. by the background job).
+			$this->e2ee->processPending($userId, $maxSeconds);
 
 			$this->setState($userId, 'last_sync', (string)time());
 			if ($done) {
@@ -173,7 +177,7 @@ class SyncService {
 		$this->items->deleteAll($userId);
 		$this->resourceCache->clearUser($userId);
 		$this->targetState->clear($userId);
-		foreach (['cursor', 'last_sync', 'last_success', 'last_error', 'scan_version'] as $key) {
+		foreach (['cursor', 'last_sync', 'last_success', 'last_error', 'scan_version', 'e2ee_info', 'e2ee_data_key_id'] as $key) {
 			$this->userConfig->deleteUserConfig($userId, Application::APP_ID, $key);
 		}
 	}
@@ -231,15 +235,15 @@ class SyncService {
 			$this->logger->warning('JoplinNC: skipping malformed item ' . $id . ': ' . $e->getMessage());
 			return false;
 		}
-		if (!empty($item['encryption_applied'])) {
-			$this->logger->warning('JoplinNC: skipping encrypted item ' . $id . ' (end-to-end encryption is not supported yet)');
-			return false;
-		}
 		if (!in_array($item['type_'], ItemParser::STORED_TYPES, true)) {
 			return false; // master keys, …
 		}
 		if ($item['type_'] === ItemParser::TYPE_RESOURCE) {
 			$this->resourceCache->invalidate($userId, $id);
+		}
+		if (!empty($item['encryption_applied'])) {
+			$this->e2ee->store($userId, $item);
+			return true;
 		}
 		$this->items->upsert($userId, $item);
 		return true;

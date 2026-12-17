@@ -10,6 +10,8 @@ use OCA\JoplinNC\AppInfo\Application;
 use OCA\JoplinNC\Db\ItemRepository;
 use OCA\JoplinNC\Service\ClientFactory;
 use OCA\JoplinNC\Service\CredentialStore;
+use OCA\JoplinNC\Service\E2eeService;
+use OCA\JoplinNC\Service\JoplinCryptoException;
 use OCA\JoplinNC\Service\ItemParser;
 use OCA\JoplinNC\Service\SyncTarget;
 use OCA\JoplinNC\Service\JoplinServerException;
@@ -51,6 +53,7 @@ class NotesController extends Controller {
 		private ClientFactory $clients,
 		private ResourceCache $resourceCache,
 		private IUserConfig $userConfig,
+		private E2eeService $e2ee,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -187,8 +190,17 @@ class NotesController extends Controller {
 			$this->resourceCache->put($userId, $id, $content);
 		}
 
-		$mime = (string)$row['mime'] ?: 'application/octet-stream';
-		$name = $this->downloadName($this->items->dec($row['title']), (string)$row['file_extension'], $id);
+		$meta = $this->items->meta($row);
+		if (!empty($meta['encryption_blob_encrypted'])) {
+			// The cache keeps the blob as stored on the sync target, i.e. encrypted.
+			try {
+				$content = $this->e2ee->decryptFile($userId, $content);
+			} catch (JoplinCryptoException $e) {
+				return new JSONResponse(['error' => 'This attachment is encrypted. Unlock your notes first.'], Http::STATUS_LOCKED);
+			}
+		}
+		$mime = $this->items->dec($row['mime']) ?: 'application/octet-stream';
+		$name = $this->downloadName($this->items->dec($row['title']), (string)$row['file_extension'] ?: (string)($meta['file_extension'] ?? ''), $id);
 		// Only show inline what browsers can display safely; everything else is downloaded.
 		$inline = !$download && preg_match('#^(image/(png|jpe?g|gif|webp|avif|bmp)|application/pdf|audio/|video/)#', $mime);
 		$response = new DataDisplayResponse($content, Http::STATUS_OK, [
@@ -205,6 +217,7 @@ class NotesController extends Controller {
 		$notes = $this->items->noteCounts($userId);
 		return [
 			'configured' => $this->credentials->isConfigured($userId),
+			'e2ee' => $this->e2ee->status($userId),
 			'sync' => $this->sync->state($userId),
 			'settings' => $this->settingsFor($userId),
 			'counts' => [

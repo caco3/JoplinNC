@@ -21,11 +21,14 @@ use OCP\Config\IUserConfig;
  *   (Note.mustHandleConflict), the user's version is stored as a conflict copy
  *   (is_conflict = 1, conflict_original_id) and the remote version is kept
  *   (handleConflictAction, SyncAction.NoteConflict);
- * - writing is refused when the sync target uses end-to-end encryption, because JoplinNC
- *   cannot encrypt and must never upload plain text into an encrypted target.
+ * - when the sync target uses end-to-end encryption, everything is encrypted before upload
+ *   (the user must have unlocked the master key in this session); plain text is never
+ *   uploaded into an encrypted target.
  */
 class WriteService {
 	private const LOCK_SYNC = 1;
+	/** @var array<string, bool> user id => the sync target uses end-to-end encryption */
+	private array $encrypted = [];
 	/** Lock client type "desktop": JoplinNC behaves like a desktop client. */
 	private const LOCK_CLIENT_TYPE = 1;
 
@@ -35,6 +38,7 @@ class WriteService {
 		private ItemSerializer $serializer,
 		private ItemRepository $items,
 		private IUserConfig $userConfig,
+		private E2eeService $e2ee,
 	) {
 	}
 
@@ -94,12 +98,9 @@ class WriteService {
 				return ['id' => '', 'conflictId' => $conflictId];
 			}
 
-			$remote = $this->parser->parse($raw);
+			$remote = $this->readRemote($userId, $raw);
 			if ((int)$remote['type_'] !== ItemParser::TYPE_NOTE || $remote['id'] !== $noteId) {
 				throw new WriteException('Unexpected item on Joplin Server.', 409);
-			}
-			if (!empty($remote['encryption_applied'])) {
-				throw new WriteException('This note is encrypted. JoplinNC cannot edit encrypted notes.', 409);
 			}
 
 			$mine = $this->applyChanges($remote, $changes);
@@ -146,8 +147,8 @@ class WriteService {
 			if ($raw === null) {
 				throw new WriteException('This note was deleted in another Joplin app.', 404);
 			}
-			$note = $this->parser->parse($raw);
-			if ((int)$note['type_'] !== ItemParser::TYPE_NOTE || $note['id'] !== $noteId || !empty($note['encryption_applied'])) {
+			$note = $this->readRemote($userId, $raw);
+			if ((int)$note['type_'] !== ItemParser::TYPE_NOTE || $note['id'] !== $noteId) {
 				throw new WriteException('This note cannot be changed (encrypted or unexpected type).', 409);
 			}
 			if ((int)$note['updated_time'] !== $baseUpdatedTime) {
@@ -225,8 +226,8 @@ class WriteService {
 			if ($raw === null) {
 				throw new WriteException('This notebook was deleted in another Joplin app.', 404);
 			}
-			$folder = $this->parser->parse($raw);
-			if ((int)$folder['type_'] !== ItemParser::TYPE_FOLDER || !empty($folder['encryption_applied'])) {
+			$folder = $this->readRemote($userId, $raw);
+			if ((int)$folder['type_'] !== ItemParser::TYPE_FOLDER) {
 				throw new WriteException('This notebook cannot be changed.', 409);
 			}
 			$now = max($this->now(), (int)$folder['updated_time'] + 1);
@@ -315,6 +316,11 @@ class WriteService {
 			'created_time' => $now, 'updated_time' => $now, 'user_created_time' => $now, 'user_updated_time' => $now,
 		]);
 		$this->withLock($userId, function (SyncTarget $c) use ($userId, $item, $content) {
+			if ($this->encrypted[$userId] ?? false) {
+				// Like Resource.fullPathForSyncUpload(): the blob is encrypted too.
+				$content = $this->encryptOrFail(fn () => $this->e2ee->encryptFile($userId, $content));
+				$item['encryption_blob_encrypted'] = 1;
+			}
 			$this->clients->withRetry($userId, $c, fn (SyncTarget $cl) => $cl->putItemContent('.resource/' . $item['id'], $content));
 			$this->upload($userId, $c, $item);
 		});
@@ -402,8 +408,8 @@ class WriteService {
 			$this->items->delete($userId, $id);
 			return;
 		}
-		$item = $this->parser->parse($raw);
-		if (!empty($item['encryption_applied']) || !in_array((int)$item['type_'], [ItemParser::TYPE_NOTE, ItemParser::TYPE_FOLDER], true)) {
+		$item = $this->readRemote($userId, $raw);
+		if (!in_array((int)$item['type_'], [ItemParser::TYPE_NOTE, ItemParser::TYPE_FOLDER], true)) {
 			throw new WriteException('An item cannot be changed (encrypted or unexpected type).', 409);
 		}
 		if ((int)($item['deleted_time'] ?? 0) === $deletedTime || ($deletedTime > 0 && (int)($item['deleted_time'] ?? 0) > 0)) {
@@ -450,7 +456,7 @@ class WriteService {
 	 */
 	private function withLock(string $userId, callable $fn): mixed {
 		$client = $this->clients->forUser($userId);
-		$this->requireUnencryptedTarget($userId, $client);
+		$this->requireWritableTarget($userId, $client);
 		$clientId = $this->clientId($userId);
 		try {
 			$this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->acquireLock(self::LOCK_SYNC, self::LOCK_CLIENT_TYPE, $clientId));
@@ -471,13 +477,22 @@ class WriteService {
 		}
 	}
 
-	private function requireUnencryptedTarget(string $userId, SyncTarget $client): void {
+	private function requireWritableTarget(string $userId, SyncTarget $client): void {
 		$info = $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getInfo());
 		if ($info === null) {
 			throw new WriteException('The Joplin Server account has not been set up by a Joplin app yet.', 409);
 		}
-		if (!empty($info['e2ee']['value'])) {
-			throw new WriteException('End-to-end encryption is enabled for these notes. JoplinNC can only edit unencrypted notes.', 409);
+		$this->e2ee->rememberInfo($userId, $info);
+		$this->encrypted[$userId] = !empty($info['e2ee']['value']);
+		if ($this->encrypted[$userId]) {
+			// Never upload plain text into an encrypted target.
+			if (!$this->e2ee->isUnlocked($userId)) {
+				throw new WriteException('Your notes are end-to-end encrypted. Unlock them with your master password first.', 423);
+			}
+			$active = (string)($info['activeMasterKeyId']['value'] ?? '');
+			if ($active !== '' && $active !== $this->e2eeActiveKey($userId)) {
+				throw new WriteException('The encryption key was changed in another Joplin app. Please lock and unlock your notes again.', 409);
+			}
 		}
 		if ((int)($info['version'] ?? 0) !== 3) {
 			throw new WriteException('Unsupported Joplin sync data version. JoplinNC supports version 3.', 409);
@@ -493,8 +508,45 @@ class WriteService {
 			|| ($check['title'] ?? '') !== ($item['title'] ?? '')) {
 			throw new WriteException('Internal error: the note could not be encoded for Joplin.', 500);
 		}
+		if ($this->encrypted[$userId] ?? false) {
+			// BaseItem.serializeForSync(): only ids and times stay readable.
+			$cipher = $this->encryptOrFail(fn () => $this->e2ee->encryptString($userId, $content));
+			$outer = $this->serializer->encryptedItem($item, $cipher);
+			$back = $this->e2ee->decryptItem($userId, $this->parser->parse($this->serializer->serialize($outer)));
+			if (($back['body'] ?? null) !== ($item['body'] ?? null) || ($back['title'] ?? '') !== ($item['title'] ?? '')) {
+				throw new WriteException('Internal error: the note could not be encrypted for Joplin.', 500);
+			}
+			$this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->putItemContent($item['id'] . '.md', $this->serializer->serialize($outer)));
+			$this->items->upsert($userId, $item, ItemRepository::SEALED);
+			return;
+		}
 		$this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->putItemContent($item['id'] . '.md', $content));
 		$this->items->upsert($userId, $item);
+	}
+
+	/** Parses an item read from the sync target, decrypting it when it is encrypted. */
+	private function readRemote(string $userId, string $raw): array {
+		$item = $this->parser->parse($raw);
+		if (empty($item['encryption_applied'])) {
+			return $item;
+		}
+		try {
+			return $this->e2ee->decryptItem($userId, $item);
+		} catch (JoplinCryptoException $e) {
+			throw new WriteException('This item cannot be decrypted: ' . $e->getMessage(), 409);
+		}
+	}
+
+	private function encryptOrFail(callable $fn): string {
+		try {
+			return $fn();
+		} catch (JoplinCryptoException $e) {
+			throw new WriteException('Encryption failed: ' . $e->getMessage(), 423);
+		}
+	}
+
+	private function e2eeActiveKey(string $userId): string {
+		return $this->e2ee->activeKeyId($userId);
 	}
 
 	/** Like Note.createConflictNote(): a copy with a new id, marked as conflict of the original. */
@@ -549,7 +601,7 @@ class WriteService {
 
 	/** The locally cached version of an item in parsed form (used when the remote one is gone). */
 	private function localItem(array $row): array {
-		$item = json_decode((string)$row['meta'], true) ?: [];
+		$item = $this->items->meta($row);
 		$item['title'] = $this->items->dec($row['title']);
 		$item['body'] = $this->items->dec($row['body']);
 		$item['type_'] = (int)$row['item_type'];

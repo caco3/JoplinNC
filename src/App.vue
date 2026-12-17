@@ -88,6 +88,12 @@
 							</template>
 							{{ t('Sync') }}
 						</NcButton>
+						<NcButton v-if="state.e2ee && state.e2ee.enabled && state.e2ee.unlocked" variant="tertiary" @click="lock">
+							<template #icon>
+								<NcIconSvgWrapper :path="mdiLockOutline" />
+							</template>
+							{{ t('Lock') }}
+						</NcButton>
 						<NcButton variant="tertiary" @click="showConnection = true">
 							<template #icon>
 								<NcIconSvgWrapper :path="mdiCogOutline" />
@@ -136,6 +142,7 @@
 					</NcButton>
 				</template>
 			</NcEmptyContent>
+			<UnlockView v-else-if="locked" @unlocked="onUnlocked" />
 			<NoteView v-else
 				:note="note"
 				:error="noteError"
@@ -183,7 +190,7 @@
 <script>
 import {
 	mdiAlertCircleOutline, mdiAlertOutline, mdiCloudCheckOutline, mdiCogOutline, mdiDeleteOutline,
-	mdiFolderPlusOutline, mdiNoteMultipleOutline, mdiNoteTextOutline, mdiSync, mdiTagOutline,
+	mdiFolderPlusOutline, mdiLockOutline, mdiNoteMultipleOutline, mdiNoteTextOutline, mdiSync, mdiTagOutline,
 } from '@mdi/js'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
@@ -204,6 +211,7 @@ import ConnectionDialog from './components/ConnectionDialog.vue'
 import FolderItem from './components/FolderItem.vue'
 import NoteList from './components/NoteList.vue'
 import NoteView from './components/NoteView.vue'
+import UnlockView from './components/UnlockView.vue'
 import { formatRelative, t } from './util.js'
 
 /** Sync again when the tab regains focus and the last sync is older than this. */
@@ -240,7 +248,7 @@ export default {
 	components: {
 		ConnectionDialog, FolderItem, NcAppContent, NcAppNavigation, NcAppNavigationCaption, NcAppNavigationItem,
 		NcAppNavigationNewItem, NcAppNavigationSpacer, NcButton, NcContent, NcCounterBubble, NcDialog, NcEmptyContent,
-		NcIconSvgWrapper, NcLoadingIcon, NcSelect, NoteList, NoteView,
+		NcIconSvgWrapper, NcLoadingIcon, NcSelect, NoteList, NoteView, UnlockView,
 	},
 	data() {
 		return {
@@ -279,11 +287,15 @@ export default {
 			moveTarget: null,
 			listTimer: null,
 			mdiFolderPlusOutline,
-			mdiAlertCircleOutline, mdiAlertOutline, mdiCloudCheckOutline, mdiCogOutline, mdiDeleteOutline,
+			mdiAlertCircleOutline, mdiAlertOutline, mdiCloudCheckOutline, mdiCogOutline, mdiDeleteOutline, mdiLockOutline,
 			mdiNoteMultipleOutline, mdiNoteTextOutline, mdiSync, mdiTagOutline,
 		}
 	},
 	computed: {
+		/** End-to-end encrypted notes that are not unlocked in this session. */
+		locked() {
+			return !!(this.state.e2ee && this.state.e2ee.enabled && !this.state.e2ee.unlocked)
+		},
 		rootFolders() {
 			const ids = new Set(this.folders.map((f) => f.id))
 			return this.folders.filter((f) => !f.parentId || !ids.has(f.parentId))
@@ -386,7 +398,7 @@ export default {
 		},
 		async loadAll() {
 			this.applyState(await api.state())
-			if (!this.state.configured) {
+			if (!this.state.configured || this.locked) {
 				this.folders = []
 				this.tags = []
 				this.notes = []
@@ -519,7 +531,18 @@ export default {
 			}
 			if (changed) await this.refresh()
 		},
+		async onUnlocked() {
+			await this.loadAll()
+			if (this.selectedNoteId) this.openNote(this.selectedNoteId, { history: false })
+			this.sync()
+		},
+		async lock() {
+			await api.lock()
+			this.editing = false
+			await this.loadAll()
+		},
 		async refresh() {
+			if (this.locked) return
 			await Promise.all([this.loadFolders(), this.loadNotes()])
 			if (this.selectedNoteId) {
 				try {
