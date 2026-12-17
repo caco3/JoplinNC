@@ -59,7 +59,7 @@ class WriteService {
 			'is_todo' => !empty($values['isTodo']) ? 1 : 0,
 			'todo_due' => max(0, (int)($values['todoDue'] ?? 0)),
 		]);
-		$this->withLock($userId, fn (JoplinServerClient $c) => $this->upload($userId, $c, $item));
+		$this->withLock($userId, fn (SyncTarget $c) => $this->upload($userId, $c, $item));
 		return ['id' => $item['id'], 'conflictId' => ''];
 	}
 
@@ -78,8 +78,8 @@ class WriteService {
 			$this->requireFolder($userId, (string)$changes['parentId']);
 		}
 
-		return $this->withLock($userId, function (JoplinServerClient $c) use ($userId, $noteId, $changes, $baseUpdatedTime) {
-			$raw = $this->clients->withRetry($userId, $c, fn (JoplinServerClient $cl) => $cl->getItemContent($noteId . '.md'));
+		return $this->withLock($userId, function (SyncTarget $c) use ($userId, $noteId, $changes, $baseUpdatedTime) {
+			$raw = $this->clients->withRetry($userId, $c, fn (SyncTarget $cl) => $cl->getItemContent($noteId . '.md'));
 			$local = $this->items->find($userId, $noteId);
 
 			if ($raw === null) {
@@ -138,7 +138,7 @@ class WriteService {
 			'user_created_time' => $now,
 			'user_updated_time' => $now,
 		]);
-		$this->withLock($userId, fn (JoplinServerClient $c) => $this->upload($userId, $c, $item));
+		$this->withLock($userId, fn (SyncTarget $c) => $this->upload($userId, $c, $item));
 		return ['id' => $item['id']];
 	}
 
@@ -149,8 +149,8 @@ class WriteService {
 		if ($title === '') {
 			throw new WriteException('A notebook needs a name.');
 		}
-		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $folderId, $title) {
-			$raw = $this->clients->withRetry($userId, $c, fn (JoplinServerClient $cl) => $cl->getItemContent($folderId . '.md'));
+		$this->withLock($userId, function (SyncTarget $c) use ($userId, $folderId, $title) {
+			$raw = $this->clients->withRetry($userId, $c, fn (SyncTarget $cl) => $cl->getItemContent($folderId . '.md'));
 			if ($raw === null) {
 				throw new WriteException('This notebook was deleted in another Joplin app.', 404);
 			}
@@ -177,7 +177,7 @@ class WriteService {
 		if ($note === null || (int)$note['item_type'] !== ItemParser::TYPE_NOTE) {
 			throw new WriteException('Note not found.', 404);
 		}
-		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $noteId, $title) {
+		$this->withLock($userId, function (SyncTarget $c) use ($userId, $noteId, $title) {
 			$now = $this->now();
 			$tag = $this->items->findTagByTitle($userId, $title);
 			if ($tag === null) {
@@ -206,7 +206,7 @@ class WriteService {
 		if ($ids === []) {
 			return;
 		}
-		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $ids) {
+		$this->withLock($userId, function (SyncTarget $c) use ($userId, $ids) {
 			foreach ($ids as $id) {
 				$this->deleteRemote($userId, $c, $id);
 			}
@@ -243,8 +243,8 @@ class WriteService {
 			'size' => strlen($content), 'blob_updated_time' => $now, 'ocr_status' => 0, 'ocr_driver_id' => 1,
 			'created_time' => $now, 'updated_time' => $now, 'user_created_time' => $now, 'user_updated_time' => $now,
 		]);
-		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $item, $content) {
-			$this->clients->withRetry($userId, $c, fn (JoplinServerClient $cl) => $cl->putItemContent('.resource/' . $item['id'], $content));
+		$this->withLock($userId, function (SyncTarget $c) use ($userId, $item, $content) {
+			$this->clients->withRetry($userId, $c, fn (SyncTarget $cl) => $cl->putItemContent('.resource/' . $item['id'], $content));
 			$this->upload($userId, $c, $item);
 		});
 		return [
@@ -256,7 +256,7 @@ class WriteService {
 	/** Moves a notebook with all its notes and notebooks to the trash (Folder.batchDelete toTrash). */
 	public function trashFolder(string $userId, string $folderId): void {
 		$this->requireFolder($userId, $folderId);
-		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $folderId) {
+		$this->withLock($userId, function (SyncTarget $c) use ($userId, $folderId) {
 			$now = $this->now();
 			$walk = function (string $id) use (&$walk, $userId, $c, $now) {
 				foreach ($this->items->children($userId, $id) as $child) {
@@ -276,7 +276,7 @@ class WriteService {
 	/** Restores a notebook and everything in it that is in the trash, plus the notebooks above it. */
 	public function restoreFolder(string $userId, string $folderId): void {
 		$this->requireId($folderId);
-		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $folderId) {
+		$this->withLock($userId, function (SyncTarget $c) use ($userId, $folderId) {
 			$this->restoreParents($userId, $c, $folderId, true);
 			$walk = function (string $id) use (&$walk, $userId, $c) {
 				foreach ($this->items->children($userId, $id) as $child) {
@@ -299,7 +299,7 @@ class WriteService {
 		if ($note === null || (int)$note['item_type'] !== ItemParser::TYPE_NOTE) {
 			throw new WriteException('Note not found.', 404);
 		}
-		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $noteId, $note) {
+		$this->withLock($userId, function (SyncTarget $c) use ($userId, $noteId, $note) {
 			$this->restoreParents($userId, $c, (string)$note['parent_id'], true);
 			$this->setDeleted($userId, $c, $noteId, 0);
 		});
@@ -316,7 +316,7 @@ class WriteService {
 		if ((int)$note['deleted_time'] === 0) {
 			throw new WriteException('Only notes in the trash can be deleted permanently.');
 		}
-		$this->withLock($userId, function (JoplinServerClient $c) use ($userId, $noteId) {
+		$this->withLock($userId, function (SyncTarget $c) use ($userId, $noteId) {
 			foreach ($this->items->noteTagIds($userId, $noteId) as $id) {
 				$this->deleteRemote($userId, $c, $id);
 			}
@@ -325,8 +325,8 @@ class WriteService {
 	}
 
 	/** Sets deleted_time of a note or notebook, based on the current remote version. */
-	private function setDeleted(string $userId, JoplinServerClient $c, string $id, int $deletedTime): void {
-		$raw = $this->clients->withRetry($userId, $c, fn (JoplinServerClient $cl) => $cl->getItemContent($id . '.md'));
+	private function setDeleted(string $userId, SyncTarget $c, string $id, int $deletedTime): void {
+		$raw = $this->clients->withRetry($userId, $c, fn (SyncTarget $cl) => $cl->getItemContent($id . '.md'));
 		if ($raw === null) {
 			$this->items->delete($userId, $id);
 			return;
@@ -347,7 +347,7 @@ class WriteService {
 	}
 
 	/** Restores the notebook $folderId (if $includeSelf) and all notebooks above it that are in the trash. */
-	private function restoreParents(string $userId, JoplinServerClient $c, string $folderId, bool $includeSelf): void {
+	private function restoreParents(string $userId, SyncTarget $c, string $folderId, bool $includeSelf): void {
 		$seen = [];
 		$id = $folderId;
 		$first = true;
@@ -365,8 +365,8 @@ class WriteService {
 		}
 	}
 
-	private function deleteRemote(string $userId, JoplinServerClient $c, string $id): void {
-		$this->clients->withRetry($userId, $c, fn (JoplinServerClient $cl) => $cl->deleteItem($id . '.md'));
+	private function deleteRemote(string $userId, SyncTarget $c, string $id): void {
+		$this->clients->withRetry($userId, $c, fn (SyncTarget $cl) => $cl->deleteItem($id . '.md'));
 		$this->items->delete($userId, $id);
 	}
 
@@ -374,7 +374,7 @@ class WriteService {
 	 * Runs $fn while holding a Joplin sync lock. Writes take a few requests, far below the
 	 * lock lifetime of 3 minutes, so the lock is not refreshed.
 	 * @template T
-	 * @param callable(JoplinServerClient): T $fn
+	 * @param callable(SyncTarget): T $fn
 	 * @return T
 	 */
 	private function withLock(string $userId, callable $fn): mixed {
@@ -382,7 +382,7 @@ class WriteService {
 		$this->requireUnencryptedTarget($userId, $client);
 		$clientId = $this->clientId($userId);
 		try {
-			$this->clients->withRetry($userId, $client, fn (JoplinServerClient $c) => $c->acquireLock(self::LOCK_SYNC, self::LOCK_CLIENT_TYPE, $clientId));
+			$this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->acquireLock(self::LOCK_SYNC, self::LOCK_CLIENT_TYPE, $clientId));
 		} catch (JoplinServerException $e) {
 			if ($e->getHttpStatus() === 409) {
 				throw new WriteException('Another Joplin app is upgrading or repairing the sync data right now. Please try again in a few minutes.', 409);
@@ -400,8 +400,8 @@ class WriteService {
 		}
 	}
 
-	private function requireUnencryptedTarget(string $userId, JoplinServerClient $client): void {
-		$info = $this->clients->withRetry($userId, $client, fn (JoplinServerClient $c) => $c->getInfo());
+	private function requireUnencryptedTarget(string $userId, SyncTarget $client): void {
+		$info = $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getInfo());
 		if ($info === null) {
 			throw new WriteException('The Joplin Server account has not been set up by a Joplin app yet.', 409);
 		}
@@ -414,7 +414,7 @@ class WriteService {
 	}
 
 	/** Uploads one item and stores it in the local database. */
-	private function upload(string $userId, JoplinServerClient $client, array $item): void {
+	private function upload(string $userId, SyncTarget $client, array $item): void {
 		$content = $this->serializer->serialize($item);
 		// Never upload something Joplin could not read back.
 		$check = $this->parser->parse($content);
@@ -422,12 +422,12 @@ class WriteService {
 			|| ($check['title'] ?? '') !== ($item['title'] ?? '')) {
 			throw new WriteException('Internal error: the note could not be encoded for Joplin.', 500);
 		}
-		$this->clients->withRetry($userId, $client, fn (JoplinServerClient $c) => $c->putItemContent($item['id'] . '.md', $content));
+		$this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->putItemContent($item['id'] . '.md', $content));
 		$this->items->upsert($userId, $item);
 	}
 
 	/** Like Note.createConflictNote(): a copy with a new id, marked as conflict of the original. */
-	private function uploadConflictCopy(string $userId, JoplinServerClient $client, array $note): string {
+	private function uploadConflictCopy(string $userId, SyncTarget $client, array $note): string {
 		$copy = $note;
 		$copy['id'] = $this->newId();
 		$copy['is_conflict'] = 1;

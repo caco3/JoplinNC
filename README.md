@@ -1,10 +1,10 @@
 # JoplinNC
 
-Read and edit your **Joplin Server** notes inside Nextcloud.
+Read and edit your **Joplin** notes inside Nextcloud, from Joplin Server or a WebDAV / Nextcloud sync folder.
 
-JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcloud syncs your notes from Joplin Server in the background and keeps them in its database. The browser only shows them. So the app opens instantly in any browser, including on public computers, and leaves no copy of your notes behind.
+JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcloud syncs your notes from your Joplin sync target in the background and keeps them in its database. The browser only shows them. So the app opens instantly in any browser, including on public computers, and leaves no copy of your notes behind.
 
-> **Status:** early development. Reading works. Editing works and has been tested against a live Joplin Server, but is new. Keep backups.
+> **Status:** early development. Reading works. Editing works and has been tested against a live Joplin Server and a WebDAV folder shared with the Joplin CLI, but is new. Keep backups.
 
 ![Notebooks, note list and a note with an image and a checklist](docs/screenshots/overview.png)
 
@@ -23,6 +23,7 @@ JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcl
 
 ## Features
 
+- Syncs with **Joplin Server** or a **WebDAV / Nextcloud** sync folder (the same one your Joplin apps use)
 - Notebook tree, note list and note side by side, like the Joplin desktop app (one pane on phones)
 - Notes rendered with Joplin's own renderer: Markdown, tables, code highlighting, math (KaTeX), checklists, images and attachments
 - Search across all notes, with matches highlighted in the note
@@ -45,7 +46,7 @@ At the time of writing (December 2026), these are the ways to use Joplin notes i
 | | **JoplinNC** | **Joplin web app, hosted** (Joplin Cloud) | **Joplin web app, self-hosted** | **Joplix** 2026.11.65 (Nextcloud app) |
 |---|---|---|---|---|
 | **What runs where** | ✅ Joplin client on the Nextcloud server; the browser only shows the result | ⚠️ Full Joplin client (the mobile app) in the browser, with all notes | ⚠️ Same as the hosted web app | ⚠️ PHP on the Nextcloud server reads Joplin's sync files directly from a folder in your Nextcloud files; search runs in the browser |
-| **What you need** | ⚠️ A Nextcloud plus a Joplin Server (WebDAV is planned) | ⚠️ A paid Joplin Cloud plan; runs at app.joplincloud.com | ⚠️ Build the web app from the Joplin sources and host it yourself (HTTPS and cross-origin isolation headers; not officially documented). No subscription; syncs with your own Joplin Server | ⚠️ A Nextcloud, and all your Joplin apps must sync to that Nextcloud folder (WebDAV). No Joplin Server support. Not in the App Store; Nextcloud 35 needs `--force` |
+| **What you need** | ✅ A Nextcloud, and Joplin Server or a WebDAV / Nextcloud sync folder (whatever your Joplin apps already sync to) | ⚠️ A paid Joplin Cloud plan; runs at app.joplincloud.com | ⚠️ Build the web app from the Joplin sources and host it yourself (HTTPS and cross-origin isolation headers; not officially documented). No subscription; syncs with your own Joplin Server | ⚠️ A Nextcloud, and all your Joplin apps must sync to that Nextcloud folder (WebDAV). No Joplin Server support. Not in the App Store; Nextcloud 35 needs `--force` |
 | **First load on a new or public PC** | ✅ Instant: the server already has every note. About 220 KB of app code (compressed), plus about 500 KB when the first note is opened | ❌ Must first sync **all** notes into the browser before it can be used. Takes minutes for larger collections | ❌ Same as the hosted web app | ⚠️ Fast with few notes, but sends the full text of **all** notes to the browser on every load (3000 notes: 0.9 MB compressed, first note after 29 s on our small test server) |
 | **Later loads** | ✅ Instant. The server syncs in the background (every 5 minutes by default), when the page opens and on demand (≈ 0.1 s when nothing changed) | ✅ Syncs the changes since the last visit, if the browser still has the data | ✅ Same as the hosted web app | ❌ The full text of all notes again on every load; the server re-reads every note on each request (3000 notes: about 11 s to open a note, 18 s to save one) |
 | **Notes left on the computer** | ✅ None: notes are never stored in the browser, and responses are marked `no-store` | ❌ A full, unencrypted copy of all notes stays in the browser's storage until the site data is cleared | ❌ Same as the hosted web app | ❌ The full text of all notes and the last 30 opened notes stay in the browser's localStorage until you log out of Nextcloud |
@@ -66,9 +67,11 @@ At the time of writing (December 2026), these are the ways to use Joplin notes i
 ## Requirements
 
 - Nextcloud 33–35, PHP 8.2+
-- A Joplin Server that the Nextcloud server can reach (Joplin sync data version 3, i.e. Joplin 2.x and later)
+- A Joplin sync target the Nextcloud server can reach (Joplin sync data version 3, i.e. Joplin 2.x and later):
+  - **Joplin Server**: its URL, e-mail and password
+  - **WebDAV / Nextcloud**: the WebDAV URL of the folder Joplin syncs to (for a Nextcloud: `https://cloud.example.com/remote.php/dav/files/<user>/<folder>`), user name and password (an app password if you use two-factor authentication). It can be this same Nextcloud
 - End-to-end encryption in Joplin must be **off**
-- If the Joplin Server is on a local network address (e.g. `192.168.x.x`), the Nextcloud admin must allow that: `occ config:system:set allow_local_remote_servers --value true --type boolean`. Nextcloud blocks such connections by default to protect against server-side request forgery.
+- If the sync target is on a local network address (e.g. `192.168.x.x`, or `localhost` for this same Nextcloud behind a local name), the Nextcloud admin must allow that: `occ config:system:set allow_local_remote_servers --value true --type boolean`. Nextcloud blocks such connections by default to protect against server-side request forgery.
 
 ### Admin settings
 
@@ -82,8 +85,7 @@ The same with occ: `occ config:app:set joplinnc drawio_url --value https://drawi
 ## Roadmap
 
 - [ ] **End-to-end encryption**: read and write encrypted notes. Notes stay encrypted in the Nextcloud database; the master password is asked for when the app is opened (like KeePassNC) and the unlocked key is kept only for that session, never stored. While unlocked, the Nextcloud server decrypts notes to show them, so the server must still be trusted during use. Search inside encrypted notes needs a solution
-- [ ] **WebDAV sync targets**, for people without a Joplin Server
-- [ ] **Joplin sync folder in the same Nextcloud**, read through Nextcloud's file API
+- [ ] **Joplin sync folder in the same Nextcloud** read directly through Nextcloud's file API (works today over WebDAV; directly it would need no password and be faster)
 - [ ] Note history (Joplin revisions): view and restore older versions
 - [ ] Insert links to other notes; show backlinks
 - [ ] Translations

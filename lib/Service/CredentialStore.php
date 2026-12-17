@@ -11,7 +11,7 @@ use OCP\Config\IUserConfig;
 use OCP\Security\ICrypto;
 
 /**
- * Per-user Joplin Server connection settings. The password and the session
+ * Per-user sync target settings (Joplin Server or WebDAV). The password and the session
  * id are encrypted with Nextcloud's ICrypto and never sent to the browser.
  */
 class CredentialStore {
@@ -25,6 +25,11 @@ class CredentialStore {
 		return $this->getServerUrl($userId) !== ''
 			&& $this->getEmail($userId) !== ''
 			&& $this->getValue($userId, 'password') !== '';
+	}
+
+	/** SyncTarget::KIND_JOPLIN_SERVER or SyncTarget::KIND_WEBDAV */
+	public function getKind(string $userId): string {
+		return $this->getValue($userId, 'target') === SyncTarget::KIND_WEBDAV ? SyncTarget::KIND_WEBDAV : SyncTarget::KIND_JOPLIN_SERVER;
 	}
 
 	public function getServerUrl(string $userId): string {
@@ -48,7 +53,8 @@ class CredentialStore {
 	}
 
 	/** Saves new settings. An empty password keeps the stored one. */
-	public function save(string $userId, string $serverUrl, string $email, string $password): void {
+	public function save(string $userId, string $serverUrl, string $email, string $password, string $kind = SyncTarget::KIND_JOPLIN_SERVER): void {
+		$this->setValue($userId, 'target', $kind === SyncTarget::KIND_WEBDAV ? SyncTarget::KIND_WEBDAV : SyncTarget::KIND_JOPLIN_SERVER);
 		$this->setValue($userId, 'server_url', rtrim(trim($serverUrl), '/'));
 		$this->setValue($userId, 'email', trim($email));
 		if ($password !== '') {
@@ -59,7 +65,7 @@ class CredentialStore {
 	}
 
 	public function clear(string $userId): void {
-		foreach (['server_url', 'email', 'password', 'session_id'] as $key) {
+		foreach (['target', 'server_url', 'email', 'password', 'session_id'] as $key) {
 			$this->userConfig->deleteUserConfig($userId, Application::APP_ID, $key);
 		}
 	}

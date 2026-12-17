@@ -16,7 +16,7 @@ use OCP\Http\Client\IResponse;
  * All sync items live at the root: "api/items/root:/<name>:", e.g.
  * "api/items/root:/info.json:/content". The root itself is "root::".
  */
-class JoplinServerClient {
+class JoplinServerClient implements SyncTarget {
 	/** Joplin clients require server 2.6+ for the current lock API. */
 	private const MIN_SERVER_VERSION = '2.6.0';
 	private const TIMEOUT = 30;
@@ -30,6 +30,10 @@ class JoplinServerClient {
 		private string $appVersion,
 	) {
 		$this->baseUrl = rtrim($baseUrl, '/');
+	}
+
+	public function kind(): string {
+		return self::KIND_JOPLIN_SERVER;
 	}
 
 	public function getSessionId(): string {

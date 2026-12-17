@@ -11,8 +11,8 @@ use OCP\App\IAppManager;
 use OCP\Http\Client\IClientService;
 
 /**
- * Creates Joplin Server clients for a user, reusing the stored session and
- * logging in again when it has expired.
+ * Creates the sync target client for a user. For Joplin Server it reuses the stored
+ * session and logs in again when it has expired.
  */
 class ClientFactory {
 	public function __construct(
@@ -22,9 +22,17 @@ class ClientFactory {
 	) {
 	}
 
-	public function forUser(string $userId): JoplinServerClient {
+	public function forUser(string $userId): SyncTarget {
 		if (!$this->credentials->isConfigured($userId)) {
-			throw new JoplinServerException('No Joplin Server connection configured.');
+			throw new JoplinServerException('No Joplin connection configured.');
+		}
+		if ($this->credentials->getKind($userId) === SyncTarget::KIND_WEBDAV) {
+			return new WebDavClient(
+				$this->clientService,
+				$this->credentials->getServerUrl($userId),
+				$this->credentials->getEmail($userId),
+				$this->credentials->getPassword($userId),
+			);
 		}
 		$client = new JoplinServerClient(
 			$this->clientService,
@@ -44,14 +52,14 @@ class ClientFactory {
 	 * Runs $fn with a logged-in client; on an expired session (HTTP 403),
 	 * logs in again once and retries.
 	 * @template T
-	 * @param callable(JoplinServerClient): T $fn
+	 * @param callable(SyncTarget): T $fn
 	 * @return T
 	 */
-	public function withRetry(string $userId, JoplinServerClient $client, callable $fn): mixed {
+	public function withRetry(string $userId, SyncTarget $client, callable $fn): mixed {
 		try {
 			return $fn($client);
 		} catch (JoplinServerException $e) {
-			if ($e->getHttpStatus() !== 403) {
+			if ($e->getHttpStatus() !== 403 || !$client instanceof JoplinServerClient) {
 				throw $e;
 			}
 			$this->login($userId, $client);

@@ -14,12 +14,13 @@ use OCP\Lock\LockedException;
 use Psr\Log\LoggerInterface;
 
 /**
- * Read-only sync from Joplin Server into the local item cache.
+ * Sync from the sync target into the local item cache.
  *
- * Follows Joplin's Synchronizer for the "remote → local" step: walk the
- * delta API from the stored cursor, fetch every changed item and apply
- * deletions. The cursor is saved after each page, so an interrupted sync
- * continues where it stopped.
+ * Follows Joplin's Synchronizer for the "remote → local" step. Joplin Server: walk the
+ * delta API from the stored cursor, fetch every changed item and apply deletions; the
+ * cursor is saved after each page, so an interrupted sync continues where it stopped.
+ * WebDAV: list the folder and fetch the files whose ETag changed since the last listing
+ * (like Joplin's basicDelta, but with ETags instead of second-precision timestamps).
  */
 class SyncService {
 	private const LOCK_PREFIX = 'joplinnc/sync/';
@@ -32,6 +33,7 @@ class SyncService {
 		private IUserConfig $userConfig,
 		private ILockingProvider $locking,
 		private LoggerInterface $logger,
+		private TargetState $targetState,
 	) {
 	}
 
@@ -52,32 +54,10 @@ class SyncService {
 		$done = false;
 		try {
 			$client = $this->clients->forUser($userId);
-			$cursor = $this->getState($userId, 'cursor');
-
-			while (true) {
-				try {
-					$page = $this->clients->withRetry($userId, $client, fn (JoplinServerClient $c) => $c->delta($cursor === '' ? null : $cursor));
-				} catch (JoplinServerException $e) {
-					if ($e->getErrorCode() !== 'resyncRequired' || $cursor === '') {
-						throw $e;
-					}
-					// The server can no longer answer from this cursor: start over.
-					$this->logger->info('JoplinNC: resync required for ' . $userId);
-					$cursor = '';
-					continue;
-				}
-
-				$changed += $this->applyPage($userId, $client, $page['items']);
-				$cursor = $page['cursor'];
-				$this->setState($userId, 'cursor', $cursor);
-
-				if (!$page['has_more']) {
-					$done = true;
-					break;
-				}
-				if ($maxSeconds !== null && microtime(true) - $started > $maxSeconds) {
-					break;
-				}
+			if ($client instanceof WebDavClient) {
+				[$done, $changed] = $this->syncWebDav($userId, $client, $started, $maxSeconds);
+			} else {
+				[$done, $changed] = $this->syncJoplinServer($userId, $client, $started, $maxSeconds);
 			}
 
 			$this->setState($userId, 'last_sync', (string)time());
@@ -95,10 +75,88 @@ class SyncService {
 		}
 	}
 
+	/** @return array{0: bool, 1: int} done, changed */
+	private function syncJoplinServer(string $userId, SyncTarget $client, float $started, ?float $maxSeconds): array {
+		$changed = 0;
+		$done = false;
+		$cursor = $this->getState($userId, 'cursor');
+		while (true) {
+			try {
+				$page = $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->delta($cursor === '' ? null : $cursor));
+			} catch (JoplinServerException $e) {
+				if ($e->getErrorCode() !== 'resyncRequired' || $cursor === '') {
+					throw $e;
+				}
+				// The server can no longer answer from this cursor: start over.
+				$this->logger->info('JoplinNC: resync required for ' . $userId);
+				$cursor = '';
+				continue;
+			}
+
+			$changed += $this->applyPage($userId, $client, $page['items']);
+			$cursor = $page['cursor'];
+			$this->setState($userId, 'cursor', $cursor);
+
+			if (!$page['has_more']) {
+				$done = true;
+				break;
+			}
+			if ($maxSeconds !== null && microtime(true) - $started > $maxSeconds) {
+				break;
+			}
+		}
+		return [$done, $changed];
+	}
+
+	/** @return array{0: bool, 1: int} done, changed */
+	private function syncWebDav(string $userId, WebDavClient $client, float $started, ?float $maxSeconds): array {
+		$listing = $this->clients->withRetry($userId, $client, fn (WebDavClient $c) => $c->listRoot());
+		$known = $this->targetState->load($userId);
+		$changed = 0;
+
+		// Files that are gone were deleted by another client.
+		foreach (array_keys($known) as $name) {
+			if (!isset($listing[$name])) {
+				if (preg_match('/^([a-f0-9]{32})\.md$/', $name, $m)) {
+					$this->forget($userId, $m[1]);
+					$changed++;
+				}
+				unset($known[$name]);
+			}
+		}
+
+		$todo = [];
+		foreach ($listing as $name => $version) {
+			if (preg_match('/^[a-f0-9]{32}\.md$/i', $name) && ($known[$name] ?? null) !== $version['etag']) {
+				$todo[] = $name;
+			}
+		}
+		$done = true;
+		foreach (array_chunk($todo, 40) as $batch) {
+			if ($maxSeconds !== null && microtime(true) - $started > $maxSeconds) {
+				$done = false;
+				break;
+			}
+			$contents = $this->clients->withRetry($userId, $client, fn (WebDavClient $c) => $c->getMany($batch));
+			foreach ($contents as $name => $content) {
+				if ($content !== null && $this->applyItem($userId, strtolower(substr($name, 0, 32)), $content)) {
+					$changed++;
+				}
+				if ($content !== null) {
+					$known[$name] = $listing[$name]['etag'];
+				}
+			}
+			$this->targetState->save($userId, $known); // keep progress if the request is cut off
+		}
+		$this->targetState->save($userId, $known);
+		return [$done, $changed];
+	}
+
 	/** Forget everything for this user (cache and cursor); the next sync starts from scratch. */
 	public function reset(string $userId): void {
 		$this->items->deleteAll($userId);
 		$this->resourceCache->clearUser($userId);
+		$this->targetState->clear($userId);
 		foreach (['cursor', 'last_sync', 'last_success', 'last_error'] as $key) {
 			$this->userConfig->deleteUserConfig($userId, Application::APP_ID, $key);
 		}
@@ -118,7 +176,7 @@ class SyncService {
 	 * @param list<array<string, mixed>> $deltaItems
 	 * @return int number of changed items
 	 */
-	private function applyPage(string $userId, JoplinServerClient $client, array $deltaItems): int {
+	private function applyPage(string $userId, SyncTarget $client, array $deltaItems): int {
 		// Only the last change per item matters within a page.
 		$latest = [];
 		foreach ($deltaItems as $d) {
@@ -136,32 +194,39 @@ class SyncService {
 				$changed++;
 				continue;
 			}
-			$content = $this->clients->withRetry($userId, $client, fn (JoplinServerClient $c) => $c->getItemContent($id . '.md'));
+			$content = $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getItemContent($id . '.md'));
 			if ($content === null) {
 				$this->forget($userId, $id); // deleted since the delta was produced
 				$changed++;
 				continue;
 			}
-			try {
-				$item = $this->parser->parse($content);
-			} catch (\InvalidArgumentException $e) {
-				$this->logger->warning('JoplinNC: skipping malformed item ' . $id . ': ' . $e->getMessage());
-				continue;
+			if ($this->applyItem($userId, $id, $content)) {
+				$changed++;
 			}
-			if (!empty($item['encryption_applied'])) {
-				$this->logger->warning('JoplinNC: skipping encrypted item ' . $id . ' (end-to-end encryption is not supported yet)');
-				continue;
-			}
-			if (!in_array($item['type_'], ItemParser::STORED_TYPES, true)) {
-				continue; // revisions, master keys, …
-			}
-			if ($item['type_'] === ItemParser::TYPE_RESOURCE) {
-				$this->resourceCache->invalidate($userId, $id);
-			}
-			$this->items->upsert($userId, $item);
-			$changed++;
 		}
 		return $changed;
+	}
+
+	/** Parses an item and stores it; false if it was skipped. */
+	private function applyItem(string $userId, string $id, string $content): bool {
+		try {
+			$item = $this->parser->parse($content);
+		} catch (\InvalidArgumentException $e) {
+			$this->logger->warning('JoplinNC: skipping malformed item ' . $id . ': ' . $e->getMessage());
+			return false;
+		}
+		if (!empty($item['encryption_applied'])) {
+			$this->logger->warning('JoplinNC: skipping encrypted item ' . $id . ' (end-to-end encryption is not supported yet)');
+			return false;
+		}
+		if (!in_array($item['type_'], ItemParser::STORED_TYPES, true)) {
+			return false; // revisions, master keys, …
+		}
+		if ($item['type_'] === ItemParser::TYPE_RESOURCE) {
+			$this->resourceCache->invalidate($userId, $id);
+		}
+		$this->items->upsert($userId, $item);
+		return true;
 	}
 
 	private function forget(string $userId, string $id): void {

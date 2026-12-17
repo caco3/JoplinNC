@@ -11,7 +11,7 @@ use OCA\JoplinNC\Db\ItemRepository;
 use OCA\JoplinNC\Service\ClientFactory;
 use OCA\JoplinNC\Service\CredentialStore;
 use OCA\JoplinNC\Service\ItemParser;
-use OCA\JoplinNC\Service\JoplinServerClient;
+use OCA\JoplinNC\Service\SyncTarget;
 use OCA\JoplinNC\Service\JoplinServerException;
 use OCA\JoplinNC\Service\ResourceCache;
 use OCA\JoplinNC\Service\SyncService;
@@ -170,7 +170,7 @@ class NotesController extends Controller {
 		if ($content === null) {
 			try {
 				$client = $this->clients->forUser($userId);
-				$content = $this->clients->withRetry($userId, $client, fn (JoplinServerClient $c) => $c->getItemContent('.resource/' . $id));
+				$content = $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getItemContent('.resource/' . $id));
 			} catch (JoplinServerException $e) {
 				return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_GATEWAY);
 			}

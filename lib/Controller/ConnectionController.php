@@ -9,6 +9,9 @@ namespace OCA\JoplinNC\Controller;
 use OCA\JoplinNC\AppInfo\Application;
 use OCA\JoplinNC\Service\CredentialStore;
 use OCA\JoplinNC\Service\JoplinServerClient;
+use OCA\JoplinNC\Service\SyncService;
+use OCA\JoplinNC\Service\SyncTarget;
+use OCA\JoplinNC\Service\WebDavClient;
 use OCA\JoplinNC\Service\JoplinServerException;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Controller;
@@ -21,7 +24,7 @@ use OCP\IRequest;
 use OCP\IUserSession;
 
 /**
- * Phase 0: store the Joplin Server connection and test it end to end.
+ * Stores the connection to the sync target (Joplin Server or WebDAV) and tests it end to end.
  */
 class ConnectionController extends Controller {
 	/** Upper bound for the delta scan in the connection test. */
@@ -33,6 +36,7 @@ class ConnectionController extends Controller {
 		private CredentialStore $credentials,
 		private IClientService $clientService,
 		private IAppManager $appManager,
+		private SyncService $sync,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -43,6 +47,7 @@ class ConnectionController extends Controller {
 		$userId = $this->userId();
 		return new JSONResponse([
 			'configured' => $this->credentials->isConfigured($userId),
+			'target' => $this->credentials->getKind($userId),
 			'serverUrl' => $this->credentials->getServerUrl($userId),
 			'email' => $this->credentials->getEmail($userId),
 		]);
@@ -50,19 +55,28 @@ class ConnectionController extends Controller {
 
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'POST', url: '/api/connection')]
-	public function save(string $serverUrl = '', string $email = '', string $password = ''): JSONResponse {
+	public function save(string $serverUrl = '', string $email = '', string $password = '', string $target = SyncTarget::KIND_JOPLIN_SERVER): JSONResponse {
 		$userId = $this->userId();
+		$webdav = $target === SyncTarget::KIND_WEBDAV;
 		$serverUrl = trim($serverUrl);
 		if (!preg_match('#^https?://[^\s/]+#i', $serverUrl)) {
-			return new JSONResponse(['error' => 'Please enter the Joplin Server URL, e.g. https://joplin.example.com'], Http::STATUS_BAD_REQUEST);
+			return new JSONResponse(['error' => $webdav
+				? 'Please enter the WebDAV URL of your Joplin sync folder, e.g. https://cloud.example.com/remote.php/dav/files/alice/Joplin'
+				: 'Please enter the Joplin Server URL, e.g. https://joplin.example.com'], Http::STATUS_BAD_REQUEST);
 		}
 		if (trim($email) === '') {
-			return new JSONResponse(['error' => 'Please enter your Joplin Server e-mail address.'], Http::STATUS_BAD_REQUEST);
+			return new JSONResponse(['error' => $webdav ? 'Please enter your WebDAV user name.' : 'Please enter your Joplin Server e-mail address.'], Http::STATUS_BAD_REQUEST);
 		}
-		if ($password === '' && $this->credentials->getPassword($userId) === '') {
-			return new JSONResponse(['error' => 'Please enter your Joplin Server password.'], Http::STATUS_BAD_REQUEST);
+		$sameTarget = $this->credentials->getKind($userId) === ($webdav ? SyncTarget::KIND_WEBDAV : SyncTarget::KIND_JOPLIN_SERVER)
+			&& $this->credentials->getServerUrl($userId) === rtrim($serverUrl, '/');
+		if ($password === '' && (!$sameTarget || $this->credentials->getPassword($userId) === '')) {
+			return new JSONResponse(['error' => 'Please enter the password.'], Http::STATUS_BAD_REQUEST);
 		}
-		$this->credentials->save($userId, $serverUrl, $email, $password);
+		if (!$sameTarget && $this->credentials->isConfigured($userId)) {
+			// Another sync target: the cached notes belong to the old one.
+			$this->sync->reset($userId);
+		}
+		$this->credentials->save($userId, $serverUrl, $email, $password, $webdav ? SyncTarget::KIND_WEBDAV : SyncTarget::KIND_JOPLIN_SERVER);
 		return $this->test();
 	}
 
@@ -83,6 +97,10 @@ class ConnectionController extends Controller {
 		$userId = $this->userId();
 		if (!$this->credentials->isConfigured($userId)) {
 			return new JSONResponse(['error' => 'No Joplin Server connection configured yet.'], Http::STATUS_BAD_REQUEST);
+		}
+
+		if ($this->credentials->getKind($userId) === SyncTarget::KIND_WEBDAV) {
+			return $this->testWebDav($userId);
 		}
 
 		$steps = [];
@@ -147,6 +165,42 @@ class ConnectionController extends Controller {
 				'steps' => $steps,
 				'info' => $infoSummary,
 				'counts' => $counts,
+			]);
+		} catch (JoplinServerException $e) {
+			$steps[] = ['step' => 'error', 'ok' => false, 'detail' => $e->getMessage()];
+			return new JSONResponse(['ok' => false, 'steps' => $steps, 'error' => $e->getMessage()]);
+		}
+	}
+
+	/** List the sync folder and read info.json. Read-only. */
+	private function testWebDav(string $userId): JSONResponse {
+		$steps = [];
+		$client = new WebDavClient(
+			$this->clientService,
+			$this->credentials->getServerUrl($userId),
+			$this->credentials->getEmail($userId),
+			$this->credentials->getPassword($userId),
+		);
+		try {
+			$started = microtime(true);
+			$files = $client->listRoot();
+			$items = count(array_filter(array_keys($files), fn (string $n) => (bool)preg_match('/^[a-f0-9]{32}\.md$/i', $n)));
+			$steps[] = ['step' => 'list', 'ok' => true, 'detail' => $items . ' item(s) in the folder', 'ms' => $this->ms($started)];
+
+			$started = microtime(true);
+			$info = $client->getInfo();
+			$steps[] = ['step' => 'info', 'ok' => $info !== null, 'detail' => $info === null ? 'info.json not found: is this the folder Joplin syncs to?' : 'info.json read', 'ms' => $this->ms($started)];
+			return new JSONResponse([
+				'ok' => $info !== null,
+				'steps' => $steps,
+				'info' => $info === null ? null : [
+					'syncVersion' => $info['version'] ?? null,
+					'e2ee' => (bool)($info['e2ee']['value'] ?? false),
+					'appMinVersion' => $info['appMinVersion'] ?? null,
+					'masterKeys' => is_array($info['masterKeys'] ?? null) ? count($info['masterKeys']) : 0,
+				],
+				'counts' => ['items' => $items, 'deleted' => 0, 'resources' => 0, 'locks' => 0, 'other' => count($files) - $items],
+				'error' => $info === null ? 'info.json not found: is this the folder Joplin syncs to?' : null,
 			]);
 		} catch (JoplinServerException $e) {
 			$steps[] = ['step' => 'error', 'ok' => false, 'detail' => $e->getMessage()];

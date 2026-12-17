@@ -31,10 +31,11 @@ desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPD
   512 MB memory limit for `occ`: always `php -d memory_limit=512M occ …`).
 - Deploy with `tools/deploy.sh`. Bump the version in `appinfo/info.xml` for every deploy with frontend changes: Nextcloud derives the script cache-buster from it, so browsers keep the old bundle otherwise.
 
-## Sync backends (planned)
+## Sync backends
 Keep Joplin-specific sync logic behind an interface so more backends can be added:
-1. **Joplin Server** (first, phases 0–3): delta API, `api/locks`
-2. **WebDAV** (later): Joplin's WebDAV/Nextcloud sync target; delta = full listing (PROPFIND) + compare,
+1. **Joplin Server** (`JoplinServerClient`): delta API, `api/locks`
+2. **WebDAV** (`WebDavClient`, done): Joplin's WebDAV/Nextcloud sync target; delta = PROPFIND listing, ETags
+   compared with the last listing (`TargetState`, app data); session cookies avoid Nextcloud's per-request password hash;
    no locks needed (Joplin 3.x does not use them). Reference: `packages/lib/file-api-driver-webdav.js`
    (Joplin sources: /media/data/nc-vms/joplin-src, v3.7.24, sparse)
 3. **Folder in the same Nextcloud** (later): Joplin sync folder read via Nextcloud's Files API, no HTTP
