@@ -290,7 +290,7 @@ async function run(target) {
 	check('note history rebuilds the saved version', versions.at(-1)?.body === before.body)
 
 	// The Joplin app sees JoplinNC's changes
-	joplin(target, 'sync')
+	await cliSync(target)
 	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
 	const catNew = joplin(target, 'cat', newId)
 	check('Joplin: created note readable', catNew.includes('Created by JoplinNC') && catNew.includes('Hello from JoplinNC äöü 👋'), catNew)
@@ -313,7 +313,7 @@ async function run(target) {
 	joplin(target, 'use', 'Test Notebook')
 	joplin(target, 'mknote', 'Created in Joplin')
 	joplin(target, 'rmnote', '-f', '-p', math.id)
-	joplin(target, 'sync')
+	await cliSync(target)
 	sync = await nc.syncAll()
 	check('sync after changes in Joplin', sync.result?.done && !sync.result.error, JSON.stringify(sync.result))
 	check('JoplinNC: note changed in Joplin', (await nc.get('/api/notes/' + newId)).note?.body === 'Changed in Joplin')
@@ -323,14 +323,14 @@ async function run(target) {
 	// Conflict: changed in Joplin while edited in JoplinNC
 	const base = (await nc.get('/api/notes/' + long.id)).note
 	joplin(target, 'set', long.id, 'body', 'Joplin version')
-	joplin(target, 'sync')
+	await cliSync(target)
 	const conflict = await nc.put('/api/notes/' + long.id, { baseUpdatedTime: base.baseUpdatedTime, body: 'JoplinNC version' })
 	check('conflict detected, own text kept as conflict copy', conflict.conflictId, JSON.stringify(conflict).slice(0, 200))
 	await nc.syncAll()
 	const conflicts = await nc.notes('?view=conflicts')
 	check('conflict copy in the Conflicts view', conflicts.some((n) => n.id === conflict.conflictId))
 	check('other version kept in the note', (await nc.get('/api/notes/' + long.id)).note?.body === 'Joplin version')
-	joplin(target, 'sync')
+	await cliSync(target)
 	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
 	check('Joplin: conflict copy arrives as conflict', /is_conflict: 1/.test(joplin(target, 'cat', '-v', conflict.conflictId)))
 
@@ -362,12 +362,27 @@ async function run(target) {
 	check('nothing changed on the sync target', (await remoteSnapshot(cfg)) === remoteBefore)
 }
 
+/**
+ * Syncs the Joplin terminal app. Joplin Server allows 10 logins per minute and address and the
+ * terminal app logs in on every sync, so wait as long as the server asks and try again.
+ */
+async function cliSync(target) {
+	let out = ''
+	for (let attempt = 1; attempt <= 6; attempt++) {
+		out = joplin(target, 'sync')
+		const wait = /Too many login attempts\. Please try again in (\d+) seconds/.exec(out)
+		if (!wait && !/Too many/i.test(out)) return out
+		await sleep(((wait ? Number(wait[1]) : 10) + 2) * 1000)
+	}
+	return out
+}
+
 /** An attachment as the Joplin terminal app has it, which downloads (and decrypts) them in the background after a sync. */
 async function cliResource(target, cfg, id, ext) {
-	for (let i = 0; i < 10; i++) {
+	for (let i = 0; i < 8; i++) {
 		if (i) {
-			await sleep(2000)
-			joplin(target, 'sync')
+			await sleep(4000)
+			await cliSync(target)
 			if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
 		}
 		const b64 = compose('exec', '-T', 'cli', 'sh', '-c', `base64 -w0 /data/${target}/resources/${id}.${ext} 2>/dev/null || true`).trim()
