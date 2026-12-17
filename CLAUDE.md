@@ -17,7 +17,7 @@ desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPD
 ## Rules
 - All writes go through `WriteService`: Joplin sync lock on Joplin Server (type 1, client type 1, per-user client id;
   note: Joplin 3.x's own LockHandler is hard-disabled, so locks are only a courtesy, not a safety net),
-  refuse when info.json says E2EE is on, re-read the remote item before uploading, and on a
+  require an unlocked master key when info.json says E2EE is on, re-read the remote item before uploading, and on a
   title/body conflict upload the user's version as a conflict copy (`is_conflict`,
   `conflict_original_id`) and keep the remote one — like Joplin's Synchronizer/handleConflictAction.
 - `ItemSerializer` must stay the exact inverse of `ItemParser`: run the unit tests, and
@@ -25,6 +25,13 @@ desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPD
 - Tests: `npm test` (Vitest, `tests/js`) and `vendor/bin/phpunit` (`tests/Unit`; fixtures in
   `tests/fixtures/items` are invented, never commit real notes). Local PHP lacks mbstring: run
   composer/phpunit in Docker (`composer:2`, `php:8.2-cli`). Add tests with every feature.
+  Integration tests (`tests/integration/run.sh`, Docker: Nextcloud + Joplin Server + Joplin CLI) cover
+  every feature end to end; add a check there too and list it in `tests/README.md`.
+- Disconnect and uninstall delete all local data (items, appdata cache, state, credentials, E2EE keys)
+  and never touch the sync target.
+- App Store: keep `appinfo/info.xml` valid against the schema (CI checks it), add a `## <version>`
+  entry to `CHANGELOG.md` for every release (docs/APPSTORE.md). README screenshots come from
+  `tests/integration/screenshots.sh` (invented notes in `tests/integration/seed/Demo`).
 - Never send credentials or session ids to the browser; store them via `CredentialStore` (ICrypto).
 - No browser-side storage of notes (public-PC use case); API responses with notes: `Cache-Control: no-store`.
 - Target Nextcloud 33–35, PHP 8.2 (dev server runs PHP 8.3 on FreeBSD with NFS home and

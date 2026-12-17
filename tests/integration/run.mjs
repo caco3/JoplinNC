@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Integration tests: JoplinNC in a real Nextcloud against a real Joplin Server and WebDAV
+ * folders, with the Joplin terminal app on the other side. Started by run.sh, which brings
+ * up docker-compose.yml first. Usage: node run.mjs [joplinserver] [webdav] [webdav-e2ee]
+ *
+ * Every check is printed as PASS/FAIL and written to results/results.md.
+ */
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { buildVersions, revisionFor } from '../../src/revisions.js'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const NC = `http://localhost:${process.env.JOPLINNC_IT_PORT || 8090}`
+const NC_USER = 'admin'
+const NC_PASS = 'Test-Admin-2026'
+const MASTER_PASSWORD = 'Test-Master-1'
+const ATTACHMENTS = join(HERE, 'seed', 'attachments')
+
+const TARGETS = {
+	joplinserver: { target: 'joplinserver', serverUrl: 'http://joplin:22300', email: 'admin@localhost', password: 'admin' },
+	webdav: { target: 'webdav', serverUrl: 'http://localhost/remote.php/dav/files/admin/Joplin-webdav', email: NC_USER, password: NC_PASS },
+	'webdav-e2ee': { target: 'webdav', serverUrl: 'http://localhost/remote.php/dav/files/admin/Joplin-webdav-e2ee', email: NC_USER, password: NC_PASS, e2ee: true },
+}
+const SEEDED_NOTES = ['Buy milk', 'Done task', 'Long note', 'Markdown basics', 'Math and code', 'Meeting notes', 'With image']
+
+// ---------------------------------------------------------------- reporting
+
+const results = []
+let scenario = 'setup'
+function check(name, ok, detail = '') {
+	results.push({ scenario, name, ok: !!ok, detail: ok ? '' : String(detail).slice(0, 300) })
+	console.log(`${ok ? 'PASS' : 'FAIL'} [${scenario}] ${name}${ok || !detail ? '' : ' — ' + String(detail).slice(0, 300)}`)
+	return !!ok
+}
+function writeReport() {
+	mkdirSync(join(HERE, 'results'), { recursive: true })
+	const failed = results.filter((r) => !r.ok).length
+	const lines = [`# Integration test results`, '', `${results.length - failed} passed, ${failed} failed (${new Date().toISOString()})`, '',
+		'| Scenario | Check | Result |', '| --- | --- | --- |',
+		...results.map((r) => `| ${r.scenario} | ${r.name} | ${r.ok ? '✅' : '❌ ' + r.detail.replace(/\|/g, '\\|').replace(/\n/g, ' ')} |`)]
+	writeFileSync(join(HERE, 'results', 'results.md'), lines.join('\n') + '\n')
+	return failed
+}
+
+// ---------------------------------------------------------------- helpers
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
+
+function compose(...args) {
+	return execFileSync('docker', ['compose', '-f', join(HERE, 'docker-compose.yml'), ...args], { encoding: 'utf8', maxBuffer: 64 << 20 })
+}
+const occ = (...args) => compose('exec', '-T', '-u', 'www-data', 'nextcloud', 'php', 'occ', ...args)
+/** Joplin terminal app with the profile of a target; returns its output. */
+function joplin(target, ...args) {
+	try {
+		return compose('exec', '-T', 'cli', 'joplin', '--profile', '/data/' + target, ...args)
+	} catch (e) {
+		return (e.stdout || '') + (e.stderr || '')
+	}
+}
+
+/**
+ * fetch() that sends the request again when Apache closed an idle keep-alive connection just as
+ * it was reused (the request did not reach Nextcloud then).
+ */
+async function fetchRetry(url, options) {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await fetch(url, options)
+		} catch (e) {
+			if (attempt < 3 && e.cause?.code === 'UND_ERR_SOCKET') continue
+			throw new Error(`${options.method} ${url}: ${e.message} (${e.cause?.code || e.cause?.message || e.cause})`)
+		}
+	}
+}
+
+/** Nextcloud HTTP client: basic auth, OCS-APIRequest (passes the CSRF check), cookie jar (session). */
+class Nextcloud {
+	cookies = new Map()
+	async request(method, path, body, { raw = false } = {}) {
+		const headers = {
+			Authorization: 'Basic ' + Buffer.from(`${NC_USER}:${NC_PASS}`).toString('base64'),
+			'OCS-APIRequest': 'true',
+			Cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; '),
+		}
+		let payload
+		if (body instanceof FormData) {
+			payload = body
+		} else if (body !== undefined) {
+			headers['Content-Type'] = 'application/json'
+			payload = JSON.stringify(body)
+		}
+		const res = await fetchRetry(NC + '/index.php/apps/joplinnc' + path, { method, headers, body: payload, redirect: 'manual' })
+		for (const c of res.headers.getSetCookie()) {
+			const [pair] = c.split(';')
+			const i = pair.indexOf('=')
+			const value = pair.slice(i + 1)
+			if (value === 'deleted') this.cookies.delete(pair.slice(0, i))
+			else this.cookies.set(pair.slice(0, i), value)
+		}
+		if (raw) return res
+		const text = await res.text()
+		let data
+		try {
+			data = JSON.parse(text)
+		} catch (e) {
+			data = { error: text.slice(0, 200) }
+		}
+		data.httpStatus = res.status
+		return data
+	}
+	get = (path) => this.request('GET', path)
+	post = (path, body) => this.request('POST', path, body)
+	put = (path, body) => this.request('PUT', path, body)
+	del = (path) => this.request('DELETE', path)
+
+	async syncAll() {
+		let last
+		for (let i = 0; i < 30; i++) {
+			last = await this.post('/api/sync')
+			if (!last.result || last.result.done || last.result.error) break
+		}
+		return last
+	}
+	async notes(params = '') {
+		return (await this.get('/api/notes' + params)).notes || []
+	}
+	async noteByTitle(title, params = '') {
+		const n = (await this.notes(params)).find((x) => x.title === title)
+		return n ? (await this.get('/api/notes/' + n.id)).note : null
+	}
+}
+
+// ---------------------------------------------------------------- setup
+
+async function waitFor(url, label) {
+	for (let i = 0; i < 120; i++) {
+		try {
+			const r = await fetch(url)
+			if (r.ok) return true
+		} catch (e) {}
+		await sleep(2000)
+	}
+	throw new Error(label + ' did not start')
+}
+
+async function setup(targets) {
+	await waitFor(NC + '/status.php', 'Nextcloud')
+	occ('config:system:set', 'allow_local_remote_servers', '--value', 'true', '--type', 'boolean')
+	const enabled = occ('app:enable', 'joplinnc')
+	check('JoplinNC app enabled', /enabled/.test(enabled), enabled)
+	const version = readFileSync(join(HERE, '../../appinfo/info.xml'), 'utf8').match(/<version>(.*)<\/version>/)[1]
+	check('installed version matches info.xml', occ('app:list', '--enabled').includes(`joplinnc: ${version}`), version)
+	for (const t of targets) {
+		const out = compose('exec', '-T', 'cli', 'bash', '/seed/seed.sh', t)
+		check(`seeded ${t} with the Joplin terminal app`, out.includes('seeded ' + t), out.slice(-300))
+	}
+}
+
+// ---------------------------------------------------------------- scenario
+
+async function run(target) {
+	scenario = target
+	const cfg = TARGETS[target]
+	const nc = new Nextcloud()
+
+	// Connect and sync
+	const conn = await nc.post('/api/connection', cfg)
+	check('connect (connection test passes)', conn.ok, JSON.stringify(conn))
+	let sync = await nc.syncAll()
+	check('first sync completes without error', sync.result?.done && !sync.result.error, JSON.stringify(sync.result))
+
+	if (cfg.e2ee) {
+		check('encrypted target detected, notes locked', sync.e2ee?.enabled && !sync.e2ee.unlocked && sync.e2ee.pending > 0, JSON.stringify(sync.e2ee))
+		check('no notes listed while locked', (await nc.notes()).length === 0)
+		const wrong = await nc.post('/api/e2ee/unlock', { password: 'wrong' })
+		check('wrong master password is rejected', wrong.httpStatus === 403, JSON.stringify(wrong))
+		const unlock = await nc.post('/api/e2ee/unlock', { password: MASTER_PASSWORD })
+		check('unlock with the master password', unlock.e2ee?.unlocked && unlock.e2ee.pending === 0, JSON.stringify(unlock))
+	}
+
+	// What the Joplin app created
+	const folders = (await nc.get('/api/folders')).folders || []
+	const top = folders.find((f) => f.title === 'Test Notebook')
+	const sub = folders.find((f) => f.title === 'Sub Notebook')
+	check('notebooks synced, with hierarchy', top && sub && sub.parentId === top.id, folders.map((f) => f.title).join(', '))
+	const titles = (await nc.notes()).map((n) => n.title).sort()
+	check('all seeded notes synced', JSON.stringify(titles) === JSON.stringify(SEEDED_NOTES), titles.join(', '))
+	check('trashed note is in the trash view', (await nc.notes('?view=trash')).some((n) => n.title === 'To be trashed'))
+	const md = await nc.noteByTitle('Markdown basics')
+	check('Markdown note: umlauts, emoji, table, checklist', md?.body.includes('äöü') && md.body.includes('🧀') && md.body.includes('| Apple | 1.20 |') && md.body.includes('- [x] Cheese'))
+	check('tag synced', md?.tags.some((t) => t.title === 'important'), JSON.stringify(md?.tags))
+	const milk = await nc.noteByTitle('Buy milk')
+	check('to-do with due date', milk?.isTodo && milk.todoDue === 1893456000000, JSON.stringify(milk && { isTodo: milk.isTodo, due: milk.todoDue }))
+	const done = await nc.noteByTitle('Done task')
+	check('completed to-do', done?.isTodo && done.todoCompleted > 0)
+	const long = await nc.noteByTitle('Long note')
+	check('long note (more than one encryption block)', long?.body.length > 65536 && long.body.includes('x😀Line with ü'), long?.body.length)
+	const meeting = await nc.noteByTitle('Meeting notes')
+	check('note in sub-notebook', meeting?.parentId === sub?.id)
+	const img = await nc.noteByTitle('With image')
+	const res = Object.values(img?.resources || {})
+	check('attachments listed', res.length === 2, res.map((r) => r.title).join(', '))
+	for (const r of res) {
+		const file = r.title === 'mountains.png' ? 'mountains.png' : 'notes.csv'
+		const body = Buffer.from(await (await nc.request('GET', '/api/resources/' + r.id, undefined, { raw: true })).arrayBuffer())
+		check(`attachment ${file} served unchanged`, sha256(body) === sha256(readFileSync(join(ATTACHMENTS, file))), `${body.length} bytes`)
+	}
+	const search = await nc.notes('?q=' + encodeURIComponent('Green tea'))
+	check('full-text search', search.length === 1 && search[0].title === 'Markdown basics', search.map((n) => n.title).join(','))
+
+	// Changes made in JoplinNC
+	const created = await nc.post('/api/notes', { parentId: top.id, title: 'Created by JoplinNC', body: 'Hello from JoplinNC äöü 👋' })
+	check('create note', created.note?.id, JSON.stringify(created))
+	const newId = created.note?.id
+	const math = await nc.noteByTitle('Math and code')
+	const edit = await nc.put('/api/notes/' + math.id, { baseUpdatedTime: math.baseUpdatedTime, title: 'Math and code (edited)', body: math.body + '\nEdited by JoplinNC' })
+	check('edit title and body', edit.note && !edit.conflictId, JSON.stringify(edit).slice(0, 200))
+	check('complete a to-do', (await nc.put('/api/notes/' + milk.id, { todoCompleted: true })).note?.todoCompleted > 0)
+	check('add a tag', (await nc.post(`/api/notes/${meeting.id}/tags`, { title: 'fromnc' })).httpStatus === 200)
+	const nb = await nc.post('/api/folders', { title: 'NC Notebook' })
+	check('create notebook', nb.folder?.id || nb.id, JSON.stringify(nb))
+	const nbId = nb.folder?.id || nb.id
+	check('move note to another notebook', (await nc.put('/api/notes/' + meeting.id, { parentId: nbId })).note?.parentId === nbId)
+	check('move note to the trash', (await nc.post(`/api/notes/${done.id}/trash`)).httpStatus === 200)
+	const trashed = (await nc.notes('?view=trash')).find((n) => n.title === 'To be trashed')
+	check('delete a note permanently', (await nc.del('/api/notes/' + trashed.id)).httpStatus === 200)
+	const form = new FormData()
+	form.append('file', new Blob(['Attachment from JoplinNC äöü\n' + 'y'.repeat(150000)], { type: 'text/plain' }), 'fromnc.txt')
+	const att = await nc.post('/api/resources', form)
+	const attId = att.resource?.id || att.id
+	check('upload attachment', attId, JSON.stringify(att).slice(0, 200))
+	const createdNote = (await nc.get('/api/notes/' + newId)).note
+	const linked = await nc.put('/api/notes/' + newId, { baseUpdatedTime: createdNote.baseUpdatedTime, body: createdNote.body + `\n\n[fromnc.txt](:/${attId})` })
+	check('link attachment in note', linked.note?.body.includes(attId))
+	const linker = await nc.post('/api/notes', { parentId: top.id, title: 'Links to created', body: `See [the note](:/${newId})` })
+	const backlinks = (await nc.get('/api/notes/' + newId)).note?.backlinks || []
+	check('backlink shown', backlinks.some((b) => b.id === linker.note?.id), JSON.stringify(backlinks))
+
+	// History: save the current version, then read it back
+	const before = (await nc.get('/api/notes/' + newId)).note
+	const revData = revisionFor(before, (await nc.get(`/api/notes/${newId}/revisions`)).revisions)
+	const rev = await nc.post(`/api/notes/${newId}/revisions`, revData)
+	check('save a version to the note history', rev.id, JSON.stringify(rev))
+	const versions = buildVersions((await nc.get(`/api/notes/${newId}/revisions`)).revisions)
+	check('note history rebuilds the saved version', versions.at(-1)?.body === before.body)
+
+	// The Joplin app sees JoplinNC's changes
+	joplin(target, 'sync')
+	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
+	const catNew = joplin(target, 'cat', newId)
+	check('Joplin: created note readable', catNew.includes('Created by JoplinNC') && catNew.includes('Hello from JoplinNC äöü 👋'), catNew)
+	const catMath = joplin(target, 'cat', math.id)
+	check('Joplin: edited title and body', catMath.startsWith('Math and code (edited)') && catMath.includes('Edited by JoplinNC'), catMath.slice(0, 200))
+	check('Joplin: to-do completed', /todo_completed: [1-9]/.test(joplin(target, 'cat', '-v', milk.id)))
+	check('Joplin: note moved', joplin(target, 'cat', '-v', meeting.id).includes('parent_id: ' + nbId))
+	check('Joplin: tag added', joplin(target, 'tag', 'list', 'fromnc').includes('Meeting notes'))
+	check('Joplin: note in trash', /deleted_time: [1-9]/.test(joplin(target, 'cat', '-v', done.id)))
+	check('Joplin: permanently deleted note is gone', !joplin(target, 'cat', trashed.id).includes('To be trashed'))
+	check('Joplin: new notebook', joplin(target, 'ls', '/').includes('NC Notebook'))
+	// The terminal app downloads (and decrypts) attachments in the background after a sync.
+	let attFile = ''
+	for (let i = 0; i < 10 && !attFile; i++) {
+		if (i) {
+			await sleep(2000)
+			joplin(target, 'sync')
+			if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
+		}
+		attFile = compose('exec', '-T', 'cli', 'sh', '-c', `cat /data/${target}/resources/${attId}.txt 2>/dev/null | head -c 40 || true`)
+	}
+	check('Joplin: attachment downloaded and readable', attFile.startsWith('Attachment from JoplinNC äöü'), attFile)
+
+	// Changes made in the Joplin app reach JoplinNC
+	joplin(target, 'set', newId, 'body', 'Changed in Joplin')
+	joplin(target, 'use', 'Test Notebook')
+	joplin(target, 'mknote', 'Created in Joplin')
+	joplin(target, 'rmnote', '-f', '-p', math.id)
+	joplin(target, 'sync')
+	sync = await nc.syncAll()
+	check('sync after changes in Joplin', sync.result?.done && !sync.result.error, JSON.stringify(sync.result))
+	check('JoplinNC: note changed in Joplin', (await nc.get('/api/notes/' + newId)).note?.body === 'Changed in Joplin')
+	check('JoplinNC: note created in Joplin', (await nc.notes()).some((n) => n.title === 'Created in Joplin'))
+	check('JoplinNC: note deleted in Joplin is gone', (await nc.get('/api/notes/' + math.id)).httpStatus === 404)
+
+	// Conflict: changed in Joplin while edited in JoplinNC
+	const base = (await nc.get('/api/notes/' + long.id)).note
+	joplin(target, 'set', long.id, 'body', 'Joplin version')
+	joplin(target, 'sync')
+	const conflict = await nc.put('/api/notes/' + long.id, { baseUpdatedTime: base.baseUpdatedTime, body: 'JoplinNC version' })
+	check('conflict detected, own text kept as conflict copy', conflict.conflictId, JSON.stringify(conflict).slice(0, 200))
+	await nc.syncAll()
+	const conflicts = await nc.notes('?view=conflicts')
+	check('conflict copy in the Conflicts view', conflicts.some((n) => n.id === conflict.conflictId))
+	check('other version kept in the note', (await nc.get('/api/notes/' + long.id)).note?.body === 'Joplin version')
+	joplin(target, 'sync')
+	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
+	check('Joplin: conflict copy arrives as conflict', /is_conflict: 1/.test(joplin(target, 'cat', '-v', conflict.conflictId)))
+
+	if (cfg.e2ee) {
+		const leaked = compose('exec', '-T', '-u', 'www-data', 'nextcloud', 'php', '-r',
+			'$db = new PDO("sqlite:/var/www/html/data/nextcloud.db"); $n = 0;'
+			+ 'foreach ($db->query("select title||coalesce(body,\'\')||coalesce(meta,\'\') from oc_joplinnc_items") as $r) foreach (["Green tea","Hello from JoplinNC","Changed in Joplin","Test Notebook","mountains.png"] as $w) $n += substr_count($r[0], $w);'
+			+ 'echo $n;')
+		check('database holds no plain text of encrypted notes', leaked.trim() === '0', leaked)
+		const lock = await nc.post('/api/e2ee/lock')
+		check('lock', lock.e2ee && !lock.e2ee.unlocked, JSON.stringify(lock))
+		const afterLock = (await nc.get('/api/notes/' + newId)).note
+		check('nothing readable after locking', afterLock?.title === '' && afterLock?.body === '', JSON.stringify(afterLock).slice(0, 120))
+		const write = await nc.post('/api/notes', { parentId: top.id, title: 'x' })
+		check('writing refused while locked', write.httpStatus === 423, JSON.stringify(write))
+	}
+
+	// Disconnect: everything local is deleted, the sync target stays untouched
+	const remoteBefore = await remoteSnapshot(cfg)
+	check('sync target listed before disconnecting', remoteBefore.split('\n').length > 10, remoteBefore.slice(0, 200))
+	const gone = await nc.del('/api/connection')
+	check('disconnect', gone.httpStatus === 200 && gone.configured === false, JSON.stringify(gone))
+	check('connection settings removed', (await nc.get('/api/connection')).configured === false)
+	check('no notes listed after disconnecting', (await nc.notes()).length === 0 && (await nc.notes('?view=trash')).length === 0)
+	check('database rows deleted', sql('select count(*) from oc_joplinnc_items') === '0')
+	check('stored credentials and sync state deleted', !/joplinnc/.test(occ('user:setting', NC_USER)), occ('user:setting', NC_USER))
+	const cached = compose('exec', '-T', '-u', 'www-data', 'nextcloud', 'sh', '-c', 'find data/appdata_*/joplinnc -type f 2>/dev/null | wc -l').trim()
+	check('attachment cache and sync state files deleted', cached === '0', cached)
+	check('nothing changed on the sync target', (await remoteSnapshot(cfg)) === remoteBefore)
+}
+
+/** Fingerprint of everything on the sync target (names and change dates), read without JoplinNC. */
+async function remoteSnapshot(cfg) {
+	if (cfg.target === 'joplinserver') return compose('exec', '-T', 'cli', 'node', '/seed/server-snapshot.mjs').trim()
+	const folder = NC + new URL(cfg.serverUrl).pathname
+	const lines = []
+	for (const sub of ['/', '/.resource/']) {
+		const res = await fetchRetry(folder + sub, {
+			method: 'PROPFIND',
+			headers: { Authorization: 'Basic ' + Buffer.from(`${NC_USER}:${NC_PASS}`).toString('base64'), Depth: '1' },
+		})
+		const xml = await res.text()
+		for (const r of xml.split('<d:response>').slice(1)) {
+			lines.push((r.match(/<d:href>([^<]*)/)?.[1] || '') + ' ' + (r.match(/<d:getetag>([^<]*)/)?.[1] || ''))
+		}
+	}
+	return lines.sort().join('\n')
+}
+
+/** Runs one SQL query against the Nextcloud SQLite database and returns the first column of the first row. */
+function sql(query) {
+	return compose('exec', '-T', '-u', 'www-data', 'nextcloud', 'php', '-r',
+		`$db = new PDO("sqlite:/var/www/html/data/nextcloud.db"); echo $db->query(${JSON.stringify(query)})->fetchColumn();`).trim()
+}
+
+// ---------------------------------------------------------------- main
+
+const wanted = process.argv.slice(2).filter((a) => TARGETS[a])
+const targets = wanted.length ? wanted : Object.keys(TARGETS)
+try {
+	await setup(targets)
+	for (const t of targets) {
+		try {
+			await run(t)
+		} catch (e) {
+			check('scenario ran to the end', false, e.stack || e.message)
+		}
+	}
+} catch (e) {
+	check('setup', false, e.stack || e.message)
+}
+const failed = writeReport()
+console.log(`\n${results.length - failed} passed, ${failed} failed. Report: tests/integration/results/results.md`)
+process.exit(failed ? 1 : 0)

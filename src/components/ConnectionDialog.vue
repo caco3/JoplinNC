@@ -143,8 +143,11 @@ export default {
 			this.run(api.testConnection())
 		},
 		async forget() {
+			// eslint-disable-next-line no-alert
+			if (!window.confirm(t('Disconnect? JoplinNC deletes all notes, attachments and keys it stored in Nextcloud. Nothing is changed on the sync target.'))) {
+				return
+			}
 			await api.deleteConnection()
-			await api.resetSync()
 			this.configured = false
 			this.serverUrl = ''
 			this.email = ''

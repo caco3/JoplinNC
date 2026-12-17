@@ -8,16 +8,19 @@ namespace OCA\JoplinNC\Controller;
 
 use OCA\JoplinNC\AppInfo\Application;
 use OCA\JoplinNC\Service\CredentialStore;
+use OCA\JoplinNC\Service\E2eeService;
 use OCA\JoplinNC\Service\JoplinServerClient;
 use OCA\JoplinNC\Service\SyncService;
 use OCA\JoplinNC\Service\SyncTarget;
 use OCA\JoplinNC\Service\WebDavClient;
 use OCA\JoplinNC\Service\JoplinServerException;
 use OCP\App\IAppManager;
+use OCP\Config\IUserConfig;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\UseSession;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\Http\Client\IClientService;
 use OCP\IRequest;
@@ -37,6 +40,8 @@ class ConnectionController extends Controller {
 		private IClientService $clientService,
 		private IAppManager $appManager,
 		private SyncService $sync,
+		private E2eeService $e2ee,
+		private IUserConfig $userConfig,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -80,10 +85,23 @@ class ConnectionController extends Controller {
 		return $this->test();
 	}
 
+	/**
+	 * Disconnects: deletes everything JoplinNC stored for the user (synced items, attachment
+	 * cache, sync state, E2EE keys, credentials and preferences). Only local data is removed; nothing is
+	 * sent to Joplin Server or the WebDAV folder.
+	 */
 	#[NoAdminRequired]
+	#[UseSession]
 	#[FrontpageRoute(verb: 'DELETE', url: '/api/connection')]
 	public function delete(): JSONResponse {
-		$this->credentials->clear($this->userId());
+		$userId = $this->userId();
+		$this->e2ee->lock();
+		$this->sync->reset($userId);
+		$this->credentials->clear($userId);
+		// Also the Joplin client id and the list preferences.
+		foreach ($this->userConfig->getKeys($userId, Application::APP_ID) as $key) {
+			$this->userConfig->deleteUserConfig($userId, Application::APP_ID, $key);
+		}
 		return new JSONResponse(['configured' => false]);
 	}
 

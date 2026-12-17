@@ -3,20 +3,31 @@
       xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
     <id>joplinnc</id>
     <name>JoplinNC</name>
-    <summary>Read and edit your Joplin Server notes inside Nextcloud</summary>
-    <description><![CDATA[JoplinNC is an unofficial client for **Joplin Server** that runs inside Nextcloud.
+    <summary>Read and edit your Joplin notes in Nextcloud, from Joplin Server or WebDAV</summary>
+    <description><![CDATA[JoplinNC is an unofficial Joplin client that runs inside Nextcloud.
 
-Nextcloud syncs your notes from Joplin Server in the background, so the app opens instantly in any browser, also on public computers, without downloading your notes into the browser.
+Nextcloud syncs your notes in the background from **Joplin Server** or from a **WebDAV / Nextcloud folder** (the sync targets of the Joplin apps), so the app opens instantly in any browser, also on public computers, without downloading your notes into the browser.
+
+- Notebooks, sub-notebooks, tags, to-dos, search, trash and conflicts
+- Markdown editor with live preview, images, attachments and draw.io diagrams
+- Note links, backlinks and note history
+- Joplin end-to-end encryption: the master password is asked once per session and never stored
+
+Disconnecting deletes everything JoplinNC stored in Nextcloud; your notes on the sync target stay untouched.
 
 Not affiliated with the Joplin project or Nextcloud GmbH. Developed with AI assistance.]]></description>
-    <version>0.8.0</version>
-    <licence>agpl</licence>
+    <version>0.9.0</version>
+    <licence>AGPL-3.0-or-later</licence>
     <author homepage="https://github.com/caco3">CaCO3</author>
     <namespace>JoplinNC</namespace>
     <category>organization</category>
     <website>https://github.com/caco3/JoplinNC</website>
     <bugs>https://github.com/caco3/JoplinNC/issues</bugs>
     <repository type="git">https://github.com/caco3/JoplinNC.git</repository>
+    <screenshot>https://raw.githubusercontent.com/caco3/JoplinNC/main/docs/screenshots/overview.png</screenshot>
+    <screenshot>https://raw.githubusercontent.com/caco3/JoplinNC/main/docs/screenshots/editor.png</screenshot>
+    <screenshot>https://raw.githubusercontent.com/caco3/JoplinNC/main/docs/screenshots/search.png</screenshot>
+    <screenshot>https://raw.githubusercontent.com/caco3/JoplinNC/main/docs/screenshots/todos.png</screenshot>
     <dependencies>
         <php min-version="8.2"/>
         <nextcloud min-version="33" max-version="35"/>
@@ -24,6 +35,11 @@ Not affiliated with the Joplin project or Nextcloud GmbH. Developed with AI assi
     <background-jobs>
         <job>OCA\JoplinNC\BackgroundJob\SyncJob</job>
     </background-jobs>
+    <repair-steps>
+        <uninstall>
+            <step>OCA\JoplinNC\Migration\Uninstall</step>
+        </uninstall>
+    </repair-steps>
     <settings>
         <admin>OCA\JoplinNC\Settings\Admin</admin>
     </settings>

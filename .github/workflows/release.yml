@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Push a tag like v0.5.0 (matching appinfo/info.xml) to publish a release with the app package.
+# Push a tag like v0.9.0 (matching appinfo/info.xml) to publish a release with the app package.
+# With the repository secrets APP_PRIVATE_KEY (joplinnc.key) and APPSTORE_TOKEN set, the package
+# is also signed and published on apps.nextcloud.com (see docs/APPSTORE.md).
 name: Release
 
 on:
@@ -20,6 +22,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Validate appinfo/info.xml
+        run: |
+          sudo apt-get install -y -qq libxml2-utils >/dev/null
+          curl -sSfo "$RUNNER_TEMP/info.xsd" https://apps.nextcloud.com/schema/apps/info.xsd
+          xmllint --noout --schema "$RUNNER_TEMP/info.xsd" appinfo/info.xml
       - name: Check version
         run: |
           version=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' appinfo/info.xml | head -1)
@@ -29,4 +36,22 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" build/joplinnc-*.tar.gz --title "$GITHUB_REF_NAME" --generate-notes
+        run: |
+          notes=$(awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## " v "( |$)" {on=1; next} /^## / {on=0} on' CHANGELOG.md)
+          gh release create "$GITHUB_REF_NAME" build/joplinnc-*.tar.gz --title "$GITHUB_REF_NAME" --notes "$notes"
+      - name: Publish on the Nextcloud App Store
+        env:
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+          APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
+        if: env.APP_PRIVATE_KEY != '' && env.APPSTORE_TOKEN != ''
+        run: |
+          file=$(ls build/joplinnc-*.tar.gz)
+          printf '%s\n' "$APP_PRIVATE_KEY" > "$RUNNER_TEMP/joplinnc.key"
+          signature=$(openssl dgst -sha512 -sign "$RUNNER_TEMP/joplinnc.key" "$file" | openssl base64 -A)
+          rm "$RUNNER_TEMP/joplinnc.key"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$(basename "$file")"
+          jq -n --arg d "$url" --arg s "$signature" \
+            '{download: $d, signature: $s, nightly: false}' > "$RUNNER_TEMP/release.json"
+          curl -sSf -X POST https://apps.nextcloud.com/api/v1/apps/releases \
+            -H "Authorization: Token $APPSTORE_TOKEN" -H 'Content-Type: application/json' \
+            --data @"$RUNNER_TEMP/release.json"

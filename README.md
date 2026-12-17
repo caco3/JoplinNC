@@ -15,11 +15,15 @@ JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcl
 </tr>
 <tr>
 <td><img src="docs/screenshots/todos.png" alt="To-dos with due dates, overdue in red"><br>To-dos with due dates</td>
+<td><img src="docs/screenshots/history.png" alt="Note history with the changes to an older version"><br>Note history, shared with the Joplin apps</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/unlock.png" alt="Master password prompt for end-to-end encrypted notes"><br>End-to-end encryption: master password once per session</td>
 <td><img src="docs/screenshots/phone-list.png" width="45%" alt="Note list on a phone"> <img src="docs/screenshots/phone-note.png" width="45%" alt="A note on a phone"><br>On a phone</td>
 </tr>
 </table>
 
-<sub>Screenshots show invented demo notes.</sub>
+<sub>Screenshots taken in the integration test environment with invented demo notes (`tests/integration/screenshots.sh`).</sub>
 
 ## Features
 
@@ -66,6 +70,7 @@ At the time of writing (December 2026), these are the ways to use Joplin notes i
 - **End-to-end encryption:** with Joplin's E2EE on, the Nextcloud database only holds encrypted notes. Notes that arrive while you are away are stored as Joplin encrypted them; once decrypted, their content is stored sealed with a key derived from your master key (AES-256-GCM). Titles, text, attachments and all other note properties stay encrypted; ids, the notebook structure, time stamps and to-do flags are stored readable for sorting (Joplin itself keeps ids and time stamps readable too). The master password is asked once per Nextcloud session and the unlocked key is kept only in that session (Nextcloud encrypts session data with a key held by your browser); log out or press *Lock* to forget it. While unlocked, the Nextcloud server decrypts notes to show them, so it must be trusted during use. Master keys from before 2020 (OCB2) are not supported: upgrade them in Joplin desktop.
 - **Credentials:** the Joplin Server password is stored with Nextcloud's encryption (`ICrypto`) and is never sent to the browser.
 - **Rendering:** note HTML is sanitised (DOMPurify) and shown in a sandboxed frame that cannot run scripts. Attachments are served with `nosniff`, and only images, PDF, audio and video are shown inline. Everything else is downloaded.
+- **Disconnecting** (*Connection → Disconnect*) deletes everything JoplinNC stored in Nextcloud for you: notes, attachments, sync state, keys and the stored password. Nothing is changed on Joplin Server or in the WebDAV folder. Uninstalling the app does the same for all users.
 - **Public computers:** close the tab and log out of Nextcloud when you are done. Only the app's program code ends up in the browser cache, never notes or attachments.
 
 ## Requirements
@@ -93,7 +98,7 @@ The same with occ: `occ config:app:set joplinnc drawio_url --value https://drawi
 - [x] Note history (Joplin revisions): view and restore older versions
 - [x] Insert links to other notes; show backlinks
 - [ ] Translations
-- [ ] Hardening and release on the Nextcloud App Store
+- [ ] Release on the Nextcloud App Store (prepared, see [docs/APPSTORE.md](docs/APPSTORE.md))
 
 ## Not affiliated
 
@@ -111,11 +116,14 @@ tools/package.sh                             # build/joplinnc-<version>.tar.gz
 tools/deploy.sh <ssh-host> [nextcloud-dir]   # build, rsync to a Nextcloud and enable the app
 ```
 
-GitHub Actions runs the tests on every push (PHP 8.2–8.4) and attaches the app package to the run.
-Pushing a tag `v<version>` that matches `appinfo/info.xml` publishes a release with the package.
+```
+tests/integration/run.sh                     # integration tests: Nextcloud + Joplin Server + Joplin CLI in Docker
+tests/integration/screenshots.sh             # retake the README screenshots (needs Chrome)
+```
 
-The PHP tests check that Joplin items are written back byte for byte, using invented items in
-`tests/fixtures/items/` that follow the format of real Joplin 3.x sync data.
+GitHub Actions runs the unit tests (PHP 8.2–8.4) and the integration tests on every push and attaches the app package to the run.
+Pushing a tag `v<version>` that matches `appinfo/info.xml` publishes a release with the package (and, once set up, on the App Store: [docs/APPSTORE.md](docs/APPSTORE.md)).
+All tests are listed in [tests/README.md](tests/README.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

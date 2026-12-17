@@ -42,6 +42,11 @@ jobs:
       - run: npm ci
       - name: Unit tests
         run: npm test
+      - name: Validate appinfo/info.xml against the App Store schema
+        run: |
+          sudo apt-get install -y -qq libxml2-utils >/dev/null
+          curl -sSfo "$RUNNER_TEMP/info.xsd" https://apps.nextcloud.com/schema/apps/info.xsd
+          xmllint --noout --schema "$RUNNER_TEMP/info.xsd" appinfo/info.xml
       - name: Build and package
         run: tools/package.sh
       - uses: actions/upload-artifact@v4

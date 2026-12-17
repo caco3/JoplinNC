@@ -12,6 +12,6 @@ rsync -a \
 	--exclude 'tests' --exclude 'tools' --exclude 'docs' --exclude '*.md' --exclude 'package*.json' --exclude 'composer.*' \
 	--exclude 'phpunit.xml' --exclude '.phpunit.cache' --exclude '*.map' --exclude 'vite.config.js' --exclude 'vitest.config.js' \
 	./ build/joplinnc/
-cp README.md LICENSE build/joplinnc/ 2>/dev/null || true
+cp README.md CHANGELOG.md SECURITY.md LICENSE build/joplinnc/
 tar -czf "build/joplinnc-$VERSION.tar.gz" -C build joplinnc
 echo "build/joplinnc-$VERSION.tar.gz"
