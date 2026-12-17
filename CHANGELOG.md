@@ -4,6 +4,9 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+- Integration tests: Joplin Server with end-to-end encryption (second account); notes with simple and complex draw.io diagrams, a diagram saved as PNG and one containing a PNG picture; editing a diagram from JoplinNC.
+
 ## 0.9.0 – 2026-12-17
 
 ### Changed

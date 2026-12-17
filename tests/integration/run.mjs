@@ -2,7 +2,7 @@
 /**
  * Integration tests: JoplinNC in a real Nextcloud against a real Joplin Server and WebDAV
  * folders, with the Joplin terminal app on the other side. Started by run.sh, which brings
- * up docker-compose.yml first. Usage: node run.mjs [joplinserver] [webdav] [webdav-e2ee]
+ * up docker-compose.yml first. Usage: node run.mjs [joplinserver] [joplinserver-e2ee] [webdav] [webdav-e2ee]
  *
  * Every check is printed as PASS/FAIL and written to results/results.md.
  */
@@ -19,13 +19,16 @@ const NC_USER = 'admin'
 const NC_PASS = 'Test-Admin-2026'
 const MASTER_PASSWORD = 'Test-Master-1'
 const ATTACHMENTS = join(HERE, 'seed', 'attachments')
+const DRAWIO = join(HERE, 'seed', 'drawio')
+const DRAWIO_TITLE = 'drawio-{"sketch":false}'
 
 const TARGETS = {
 	joplinserver: { target: 'joplinserver', serverUrl: 'http://joplin:22300', email: 'admin@localhost', password: 'admin' },
+	'joplinserver-e2ee': { target: 'joplinserver', serverUrl: 'http://joplin:22300', email: 'e2ee@localhost', password: 'E2ee-Pass-1', e2ee: true },
 	webdav: { target: 'webdav', serverUrl: 'http://localhost/remote.php/dav/files/admin/Joplin-webdav', email: NC_USER, password: NC_PASS },
 	'webdav-e2ee': { target: 'webdav', serverUrl: 'http://localhost/remote.php/dav/files/admin/Joplin-webdav-e2ee', email: NC_USER, password: NC_PASS, e2ee: true },
 }
-const SEEDED_NOTES = ['Buy milk', 'Done task', 'Long note', 'Markdown basics', 'Math and code', 'Meeting notes', 'With image']
+const SEEDED_NOTES = ['Buy milk', 'Diagram complex', 'Diagram simple', 'Diagram with picture', 'Done task', 'Long note', 'Markdown basics', 'Math and code', 'Meeting notes', 'With image']
 
 // ---------------------------------------------------------------- reporting
 
@@ -211,6 +214,29 @@ async function run(target) {
 		const body = Buffer.from(await (await nc.request('GET', '/api/resources/' + r.id, undefined, { raw: true })).arrayBuffer())
 		check(`attachment ${file} served unchanged`, sha256(body) === sha256(readFileSync(join(ATTACHMENTS, file))), `${body.length} bytes`)
 	}
+	// draw.io diagrams (Joplin draw.io plugin format)
+	const diagramIds = (body) => [...(body || '').matchAll(/!\[drawio\]\(:\/([0-9a-f]{32})\)/g)].map((m) => m[1])
+	const resource = async (id) => {
+		const r = await nc.request('GET', '/api/resources/' + id, undefined, { raw: true })
+		return { type: r.headers.get('content-type') || '', body: Buffer.from(await r.arrayBuffer()) }
+	}
+	const diagramNotes = { 'Diagram simple': ['simple.drawio.svg'], 'Diagram complex': ['complex.drawio.svg', 'flow.drawio.png'], 'Diagram with picture': ['with-picture.drawio.svg'] }
+	const diagrams = {}
+	for (const [title, files] of Object.entries(diagramNotes)) {
+		const n = await nc.noteByTitle(title)
+		const ids = diagramIds(n?.body)
+		check(`${title}: diagram links`, ids.length === files.length, n?.body)
+		for (const [i, file] of files.entries()) {
+			const r = ids[i] ? await resource(ids[i]) : { type: '', body: Buffer.alloc(0) }
+			const svg = file.endsWith('.svg')
+			check(`${title}: ${file} served unchanged`, sha256(r.body) === sha256(readFileSync(join(DRAWIO, file))) && r.type.startsWith(svg ? 'image/svg+xml' : 'image/png'), `${r.type}, ${r.body.length} bytes`)
+			check(`${title}: ${file} keeps the embedded diagram`, svg ? r.body.toString().includes('content="&lt;mxfile') : r.body.includes('tEXtmxfile'))
+			diagrams[file] = { note: n, id: ids[i], body: r.body }
+		}
+	}
+	check('diagram with picture: embedded PNG served', diagrams['with-picture.drawio.svg']?.body.toString().includes('xlink:href="data:image/png;base64,iVBORw0KGgo'))
+	check('complex diagram: both pages and umlauts', /name=&quot;Übersicht&quot;.*name=&quot;Seite 2 – Details&quot;/s.test(diagrams['complex.drawio.svg']?.body.toString() || ''))
+
 	const search = await nc.notes('?q=' + encodeURIComponent('Green tea'))
 	check('full-text search', search.length === 1 && search[0].title === 'Markdown basics', search.map((n) => n.title).join(','))
 
@@ -238,6 +264,19 @@ async function run(target) {
 	const createdNote = (await nc.get('/api/notes/' + newId)).note
 	const linked = await nc.put('/api/notes/' + newId, { baseUpdatedTime: createdNote.baseUpdatedTime, body: createdNote.body + `\n\n[fromnc.txt](:/${attId})` })
 	check('link attachment in note', linked.note?.body.includes(attId))
+	// Edit a diagram like the draw.io editor does: save a new attachment, replace the link
+	const simple = diagrams['simple.drawio.svg']
+	const editedSvg = Buffer.from(readFileSync(join(DRAWIO, 'simple.drawio.svg'), 'utf8').replaceAll('End', 'Ende (JoplinNC)'))
+	const diagramForm = new FormData()
+	diagramForm.append('file', new Blob([editedSvg], { type: 'image/svg+xml' }), 'diagram.svg')
+	diagramForm.append('title', DRAWIO_TITLE)
+	const saved = await nc.post('/api/resources', diagramForm)
+	const newDiagramId = saved.resource?.id
+	check('edit diagram: new attachment saved', newDiagramId && saved.resource.title === DRAWIO_TITLE, JSON.stringify(saved).slice(0, 200))
+	const simpleNote = (await nc.get('/api/notes/' + simple.note.id)).note
+	const relinked = await nc.put('/api/notes/' + simple.note.id, { baseUpdatedTime: simpleNote.baseUpdatedTime, body: simpleNote.body.replace(simple.id, newDiagramId) })
+	check('edit diagram: link replaced', diagramIds(relinked.note?.body).join() === newDiagramId)
+
 	const linker = await nc.post('/api/notes', { parentId: top.id, title: 'Links to created', body: `See [the note](:/${newId})` })
 	const backlinks = (await nc.get('/api/notes/' + newId)).note?.backlinks || []
 	check('backlink shown', backlinks.some((b) => b.id === linker.note?.id), JSON.stringify(backlinks))
@@ -263,17 +302,11 @@ async function run(target) {
 	check('Joplin: note in trash', /deleted_time: [1-9]/.test(joplin(target, 'cat', '-v', done.id)))
 	check('Joplin: permanently deleted note is gone', !joplin(target, 'cat', trashed.id).includes('To be trashed'))
 	check('Joplin: new notebook', joplin(target, 'ls', '/').includes('NC Notebook'))
-	// The terminal app downloads (and decrypts) attachments in the background after a sync.
-	let attFile = ''
-	for (let i = 0; i < 10 && !attFile; i++) {
-		if (i) {
-			await sleep(2000)
-			joplin(target, 'sync')
-			if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
-		}
-		attFile = compose('exec', '-T', 'cli', 'sh', '-c', `cat /data/${target}/resources/${attId}.txt 2>/dev/null | head -c 40 || true`)
-	}
+	const attFile = (await cliResource(target, cfg, attId, 'txt')).subarray(0, 40).toString()
 	check('Joplin: attachment downloaded and readable', attFile.startsWith('Attachment from JoplinNC äöü'), attFile)
+	check('Joplin: edited diagram linked', joplin(target, 'cat', simple.note.id).includes('resources/' + newDiagramId))
+	const cliDiagram = await cliResource(target, cfg, newDiagramId, 'svg')
+	check('Joplin: edited diagram downloaded unchanged', sha256(cliDiagram) === sha256(editedSvg), `${cliDiagram.length} bytes`)
 
 	// Changes made in the Joplin app reach JoplinNC
 	joplin(target, 'set', newId, 'body', 'Changed in Joplin')
@@ -329,9 +362,23 @@ async function run(target) {
 	check('nothing changed on the sync target', (await remoteSnapshot(cfg)) === remoteBefore)
 }
 
+/** An attachment as the Joplin terminal app has it, which downloads (and decrypts) them in the background after a sync. */
+async function cliResource(target, cfg, id, ext) {
+	for (let i = 0; i < 10; i++) {
+		if (i) {
+			await sleep(2000)
+			joplin(target, 'sync')
+			if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
+		}
+		const b64 = compose('exec', '-T', 'cli', 'sh', '-c', `base64 -w0 /data/${target}/resources/${id}.${ext} 2>/dev/null || true`).trim()
+		if (b64) return Buffer.from(b64, 'base64')
+	}
+	return Buffer.alloc(0)
+}
+
 /** Fingerprint of everything on the sync target (names and change dates), read without JoplinNC. */
 async function remoteSnapshot(cfg) {
-	if (cfg.target === 'joplinserver') return compose('exec', '-T', 'cli', 'node', '/seed/server-snapshot.mjs').trim()
+	if (cfg.target === 'joplinserver') return compose('exec', '-T', 'cli', 'node', '/seed/server-snapshot.mjs', cfg.email, cfg.password).trim()
 	const folder = NC + new URL(cfg.serverUrl).pathname
 	const lines = []
 	for (const sub of ['/', '/.resource/']) {

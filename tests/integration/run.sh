@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Runs the integration tests: packs the app, starts Nextcloud + Joplin Server + Joplin CLI,
 # seeds the test notes and checks syncing and changes in all directions.
-#   tests/integration/run.sh [joplinserver] [webdav] [webdav-e2ee]
+#   tests/integration/run.sh [joplinserver] [joplinserver-e2ee] [webdav] [webdav-e2ee]
 # KEEP=1 leaves the containers running afterwards (Nextcloud on http://localhost:8090,
 # user admin / Test-Admin-2026); SKIP_PACKAGE=1 uses the existing build/joplinnc.
 set -uo pipefail
