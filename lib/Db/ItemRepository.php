@@ -72,6 +72,10 @@ class ItemRepository {
 				? (string)$item[$col]
 				: (int)$item[$col];
 		}
+		if ((int)$item['type_'] === ItemParser::TYPE_REVISION) {
+			// The note a revision belongs to, so its history can be looked up.
+			$row['note_id'] = (string)($item['item_id'] ?? '');
+		}
 		$meta = $item;
 		unset($meta['title'], $meta['body']);
 		// Default JSON escaping keeps this ASCII-only, so it is safe without utf8mb4.
@@ -444,6 +448,41 @@ class ItemRepository {
 		}
 		$r->closeCursor();
 		usort($out, fn ($a, $b) => strnatcasecmp($a['title'], $b['title']));
+		return $out;
+	}
+
+	/**
+	 * Revisions (history) of a note, oldest first, as Joplin's Revision.allByType().
+	 * @return list<array{id: string, parentId: string, itemUpdatedTime: int, updatedTime: int,
+	 *                    titleDiff: string, bodyDiff: string, metadataDiff: string, encrypted: bool}>
+	 */
+	public function revisions(string $userId, string $noteId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('item_id', 'parent_id', 'updated_time', 'meta')->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_REVISION, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('note_id', $qb->createNamedParameter($noteId)));
+		$out = [];
+		$r = $qb->executeQuery();
+		while ($row = $r->fetch()) {
+			$meta = json_decode((string)$row['meta'], true) ?: [];
+			if ((int)($meta['item_type'] ?? 1) !== ItemParser::TYPE_NOTE) {
+				continue;
+			}
+			$out[] = [
+				'id' => (string)$row['item_id'],
+				'parentId' => (string)$row['parent_id'],
+				'itemUpdatedTime' => (int)($meta['item_updated_time'] ?? 0),
+				'updatedTime' => (int)$row['updated_time'],
+				'titleDiff' => (string)($meta['title_diff'] ?? ''),
+				'bodyDiff' => (string)($meta['body_diff'] ?? ''),
+				'metadataDiff' => (string)($meta['metadata_diff'] ?? ''),
+				'encrypted' => !empty($meta['encryption_applied']),
+			];
+		}
+		$r->closeCursor();
+		// Stable sort, like SQLite returns rows with the same time in insertion order.
+		usort($out, fn ($a, $b) => $a['itemUpdatedTime'] <=> $b['itemUpdatedTime'] ?: $a['updatedTime'] <=> $b['updatedTime']);
 		return $out;
 	}
 

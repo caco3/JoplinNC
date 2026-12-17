@@ -31,6 +31,18 @@ desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPD
   512 MB memory limit for `occ`: always `php -d memory_limit=512M occ …`).
 - Deploy with `tools/deploy.sh`. Bump the version in `appinfo/info.xml` for every deploy with frontend changes: Nextcloud derives the script cache-buster from it, so browsers keep the old bundle otherwise.
 
+## Note history (revisions, type 13)
+
+- Stored like other items (note_id = the revision's item_id). `title_diff`/`body_diff` are JSON string
+  literals in the sync file (BaseItem.serialize_format: escapeNL(JSON.stringify(patch)); read back as
+  unescapeNL(JSON.parse(value))); ItemParser/ItemSerializer handle this via `JSON_FIELDS`.
+- Versions are rebuilt in the browser (src/revisions.js, diff-match-patch 1.0.5 = Joplin's version);
+  metadata diffs are made in PHP (RevisionMetadata). Checked against 61 real Joplin revisions: all rebuild,
+  all round-trip byte-identical.
+- JoplinNC saves the old text as a revision before the first edit of a note unchanged for 10 min, and
+  before restoring a version (Joplin's own RevisionService ignores changes that arrive by sync).
+- SyncService::SCAN_VERSION: raise it to re-read all items once after an update (used for revisions in 0.7.0).
+
 ## Sync backends
 Keep Joplin-specific sync logic behind an interface so more backends can be added:
 1. **Joplin Server** (`JoplinServerClient`): delta API, `api/locks`

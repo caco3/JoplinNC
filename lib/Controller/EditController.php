@@ -168,6 +168,14 @@ class EditController extends Controller {
 		];
 	}
 
+	/** Saves the current version of a note to its history; see WriteService::saveRevision(). */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/notes/{id}/revisions', requirements: ['id' => '[a-f0-9]{32}'])]
+	public function saveRevision(string $id, string $parentId = '', string $titleDiff = '[]', string $bodyDiff = '[]',
+		int $baseUpdatedTime = 0): JSONResponse {
+		return $this->run(fn (string $uid) => $this->writer->saveRevision($uid, $id, $parentId, $titleDiff, $bodyDiff, $baseUpdatedTime));
+	}
+
 	private function run(callable $fn): JSONResponse {
 		$user = $this->userSession->getUser();
 		if ($user === null) {

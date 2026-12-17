@@ -155,6 +155,13 @@ class NotesController extends Controller {
 		return $this->json(['note' => $note]);
 	}
 
+	/** Revisions (history) of a note, oldest first. The versions are rebuilt in the browser. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/notes/{id}/revisions', requirements: ['id' => '[a-f0-9]{32}'])]
+	public function revisions(string $id): JSONResponse {
+		return $this->json(['revisions' => $this->items->revisions($this->userId(), $id)]);
+	}
+
 	/** Attachment content, fetched from Joplin Server on first use and cached on the server. */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]

@@ -46,6 +46,7 @@ class ItemSerializerTest extends TestCase {
 			'resource' => [ItemParser::TYPE_RESOURCE, 'resource-image.md'],
 			'tag' => [ItemParser::TYPE_TAG, 'tag.md'],
 			'note_tag' => [ItemParser::TYPE_NOTE_TAG, 'note-tag.md'],
+			'revision' => [ItemParser::TYPE_REVISION, 'revision.md'],
 		];
 	}
 

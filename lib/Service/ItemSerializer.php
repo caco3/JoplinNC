@@ -44,6 +44,10 @@ class ItemSerializer {
 			'id', 'note_id', 'tag_id', 'created_time', 'updated_time', 'user_created_time', 'user_updated_time',
 			'encryption_cipher_text', 'encryption_applied', 'is_shared',
 		],
+		ItemParser::TYPE_REVISION => [
+			'id', 'parent_id', 'item_type', 'item_id', 'item_updated_time', 'title_diff', 'body_diff', 'metadata_diff',
+			'encryption_cipher_text', 'encryption_applied', 'updated_time', 'created_time', 'is_locked',
+		],
 	];
 
 	/** Values of a new note's properties that are not empty or 0. */
@@ -63,7 +67,7 @@ class ItemSerializer {
 		$type = (int)$item['type_'];
 		$parts = [];
 		// Note-tag links and revisions have no title field.
-		if (array_key_exists('title', $item) && !in_array($type, [ItemParser::TYPE_NOTE_TAG, 13], true)) {
+		if (array_key_exists('title', $item) && !in_array($type, [ItemParser::TYPE_NOTE_TAG, ItemParser::TYPE_REVISION], true)) {
 			$parts[] = (string)$item['title'];
 		}
 		if ($type === ItemParser::TYPE_NOTE && (string)($item['body'] ?? '') !== '') {
@@ -97,7 +101,7 @@ class ItemSerializer {
 			$item[$key] = $value;
 		}
 		foreach (['is_conflict', 'is_todo', 'todo_due', 'todo_completed', 'encryption_applied', 'is_shared', 'deleted_time', 'order',
-			'encryption_blob_encrypted', 'size', 'blob_updated_time', 'ocr_status'] as $intField) {
+			'encryption_blob_encrypted', 'size', 'blob_updated_time', 'ocr_status', 'is_locked', 'item_type', 'item_updated_time'] as $intField) {
 			if (array_key_exists($intField, $item) && $item[$intField] === '') {
 				$item[$intField] = 0;
 			}
@@ -114,6 +118,13 @@ class ItemSerializer {
 				return '';
 			}
 			$value = gmdate('Y-m-d\TH:i:s', intdiv($ms, 1000)) . sprintf('.%03dZ', $ms % 1000);
+		} elseif (in_array($key, ItemParser::JSON_FIELDS, true)) {
+			if ($value === null || $value === '') {
+				return '';
+			}
+			// Like JSON.stringify() of a string.
+			$value = json_encode((string)$value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+				| JSON_UNESCAPED_LINE_TERMINATORS | JSON_THROW_ON_ERROR);
 		} elseif ($value === null) {
 			$value = '';
 		} elseif (is_bool($value)) {

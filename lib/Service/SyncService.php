@@ -24,6 +24,8 @@ use Psr\Log\LoggerInterface;
  */
 class SyncService {
 	private const LOCK_PREFIX = 'joplinnc/sync/';
+	/** Raise to read all items again once after an update (see rescanIfOutdated()). */
+	private const SCAN_VERSION = 2;
 
 	public function __construct(
 		private ClientFactory $clients,
@@ -54,6 +56,7 @@ class SyncService {
 		$done = false;
 		try {
 			$client = $this->clients->forUser($userId);
+			$this->rescanIfOutdated($userId);
 			if ($client instanceof WebDavClient) {
 				[$done, $changed] = $this->syncWebDav($userId, $client, $started, $maxSeconds);
 			} else {
@@ -152,12 +155,25 @@ class SyncService {
 		return [$done, $changed];
 	}
 
+	/**
+	 * Older versions skipped some item types (revisions before 0.7). When this is the case,
+	 * all items are read again once; the notes already stored are kept meanwhile.
+	 */
+	private function rescanIfOutdated(string $userId): void {
+		if ((int)$this->getState($userId, 'scan_version') >= self::SCAN_VERSION) {
+			return;
+		}
+		$this->setState($userId, 'cursor', '');
+		$this->targetState->clear($userId);
+		$this->setState($userId, 'scan_version', (string)self::SCAN_VERSION);
+	}
+
 	/** Forget everything for this user (cache and cursor); the next sync starts from scratch. */
 	public function reset(string $userId): void {
 		$this->items->deleteAll($userId);
 		$this->resourceCache->clearUser($userId);
 		$this->targetState->clear($userId);
-		foreach (['cursor', 'last_sync', 'last_success', 'last_error'] as $key) {
+		foreach (['cursor', 'last_sync', 'last_success', 'last_error', 'scan_version'] as $key) {
 			$this->userConfig->deleteUserConfig($userId, Application::APP_ID, $key);
 		}
 	}
@@ -220,7 +236,7 @@ class SyncService {
 			return false;
 		}
 		if (!in_array($item['type_'], ItemParser::STORED_TYPES, true)) {
-			return false; // revisions, master keys, …
+			return false; // master keys, …
 		}
 		if ($item['type_'] === ItemParser::TYPE_RESOURCE) {
 			$this->resourceCache->invalidate($userId, $id);

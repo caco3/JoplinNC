@@ -33,6 +33,7 @@ JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcl
 - Add and remove tags; attach files and images (button, paste or drag and drop)
 - draw.io diagrams: create them in the editor, click a diagram to change it. Compatible with the Joplin draw.io plugin, so the diagrams can also be edited in Joplin desktop
 - Move notes to another notebook; move notes and whole notebooks to the trash and back; delete for good
+- Note history: older versions saved by Joplin (and by JoplinNC before it changes a note) can be viewed and restored; the history is shared with the Joplin apps
 - Links between notes: pick a note to link to while editing; each note lists the notes that link to it ("Linked from")
 - Links to notebooks and notes work with reload, bookmarks, the back button and new tabs
 
@@ -56,7 +57,7 @@ At the time of writing (December 2026), these are the ways to use Joplin notes i
 | **Where your notes are readable** | ⚠️ Joplin Server **and** the Nextcloud server (database) | ⚠️ The sync target and every browser that was used | ⚠️ Your sync target and every browser that was used | ⚠️ The Nextcloud server: the sync folder, plus a full-text index and backup copies of edited notes in your files |
 | **Login** | ✅ Nextcloud login (with Nextcloud's 2FA); the Joplin Server password stays on the server, encrypted, and never reaches the browser | ⚠️ Sync target login in the browser | ⚠️ Sync target login in the browser; can be put behind your own reverse proxy login | ✅ Nextcloud login (with Nextcloud's 2FA); no Joplin password needed, it reads your files directly |
 | **Layout** | ✅ Desktop-like, three panes | ⚠️ Mobile app layout | ⚠️ Mobile app layout | ✅ Desktop-like, three columns (German only) |
-| **Editing** | ✅ Markdown editor with live preview, rendered with Joplin's own renderer (tables, math, code highlighting); to-dos, tags, attachments, trash, draw.io diagrams, note links and backlinks | ✅ Joplin's own editors | ✅ Joplin's own editors | ⚠️ Plain text field with a toolbar, no side-by-side preview. Own simple renderer (no tables, math or HTML); to-dos are shown as normal notes; no trash |
+| **Editing** | ✅ Markdown editor with live preview, rendered with Joplin's own renderer (tables, math, code highlighting); to-dos, tags, attachments, trash, draw.io diagrams, note links and backlinks, note history | ✅ Joplin's own editors | ✅ Joplin's own editors | ⚠️ Plain text field with a toolbar, no side-by-side preview. Own simple renderer (no tables, math or HTML); to-dos are shown as normal notes; no trash |
 
 ### Security notes
 
@@ -87,7 +88,7 @@ The same with occ: `occ config:app:set joplinnc drawio_url --value https://drawi
 
 - [ ] **End-to-end encryption**: read and write encrypted notes. Notes stay encrypted in the Nextcloud database; the master password is asked for when the app is opened (like KeePassNC) and the unlocked key is kept only for that session, never stored. While unlocked, the Nextcloud server decrypts notes to show them, so the server must still be trusted during use. Search inside encrypted notes needs a solution
 - [ ] **Joplin sync folder in the same Nextcloud** read directly through Nextcloud's file API (works today over WebDAV; directly it would need no password and be faster)
-- [ ] Note history (Joplin revisions): view and restore older versions
+- [x] Note history (Joplin revisions): view and restore older versions
 - [x] Insert links to other notes; show backlinks
 - [ ] Translations
 - [ ] Hardening and release on the Nextcloud App Store

@@ -93,4 +93,17 @@ class ItemParserTest extends TestCase {
 		$this->expectException(\InvalidArgumentException::class);
 		$this->parser->parse("Title\n\nid: a0000000000000000000000000000001");
 	}
+
+	public function testRevisionDiffsAreJsonStrings(): void {
+		$rev = $this->parser->parse((string)file_get_contents(__DIR__ . '/../fixtures/items/revision.md'));
+		$this->assertSame(13, $rev['type_']);
+		$this->assertSame('[{"diffs":[[1,"Shopping list"]],"start1":0,"start2":0,"length1":0,"length2":13}]', $rev['title_diff']);
+		$this->assertSame('[{"diffs":[[1,"# Groceries\\n\\n- [ ] Brot 🍞"]],"start1":0,"start2":0,"length1":0,"length2":26}]', $rev['body_diff']);
+		$this->assertSame('{"new":{"is_todo":0},"deleted":[]}', $rev['metadata_diff']);
+	}
+
+	public function testRevisionDiffMustBeAJsonString(): void {
+		$this->expectException(\InvalidArgumentException::class);
+		$this->parser->parse("id: " . str_repeat('f', 32) . "\ntitle_diff: [{\"diffs\":[]}]\ntype_: 13");
+	}
 }

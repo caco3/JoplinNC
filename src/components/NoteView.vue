@@ -91,7 +91,13 @@
 								{{ t('Delete permanently') }}
 							</NcActionButton>
 						</template>
-						<NcActionLink :href="noteLink" :close-after-click="true" target="_blank">
+						<NcActionButton :close-after-click="true" @click="showHistory = true">
+						<template #icon>
+							<NcIconSvgWrapper :path="mdiHistory" />
+						</template>
+						{{ t('Note history') }}
+					</NcActionButton>
+					<NcActionLink :href="noteLink" :close-after-click="true" target="_blank">
 							<template #icon>
 								<NcIconSvgWrapper :path="mdiOpenInNew" />
 							</template>
@@ -241,6 +247,11 @@
 			:data="diagram.data"
 			:save="saveDiagram"
 			@close="diagram = null" />
+		<HistoryDialog v-if="showHistory && note"
+			:note="note"
+			:readonly="readonly || busy"
+			@restore="restoreVersion"
+			@close="showHistory = false" />
 	</div>
 </template>
 
@@ -249,7 +260,7 @@ import {
 	mdiAlarm, mdiAlarmOff, mdiClose, mdiDeleteForeverOutline, mdiTagPlusOutline, mdiDeleteOutline, mdiDeleteRestore, mdiFolderMoveOutline, mdiPencilOutline, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
 	mdiChevronRight, mdiDownload, mdiFileDocumentOutline, mdiFileImageOutline, mdiFileMusicOutline,
 	mdiFileOutline, mdiFilePdfBox, mdiFileVideoOutline, mdiFolderOutline, mdiMapMarkerOutline, mdiNoteTextOutline,
-	mdiOpenInNew, mdiPaperclip, mdiTagOutline, mdiLinkVariant,
+	mdiOpenInNew, mdiPaperclip, mdiTagOutline, mdiLinkVariant, mdiHistory,
 } from '@mdi/js'
 import { translatePlural } from '@nextcloud/l10n'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
@@ -264,6 +275,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { resourceUrl } from '../api.js'
 import { formatDateTime, formatSize, isOverdue, t, toggleTask } from '../util.js'
 import DiagramDialog from './DiagramDialog.vue'
+import HistoryDialog from './HistoryDialog.vue'
 import NoteEditor from './NoteEditor.vue'
 import { clickedDiagramId, drawioUrl, loadDiagram, markDiagrams, replaceDiagram, saveDiagram } from '../drawio.js'
 
@@ -278,7 +290,7 @@ export default {
 	name: 'NoteView',
 	components: {
 		NcActionButton, NcActionInput, NcActionLink, NcActions, NcButton, NcEmptyContent, NcIconSvgWrapper,
-		NcLoadingIcon, NcNoteCard, NoteEditor, DiagramDialog,
+		NcLoadingIcon, NcNoteCard, NoteEditor, DiagramDialog, HistoryDialog,
 	},
 	props: {
 		note: { type: Object, default: null },
@@ -305,6 +317,8 @@ export default {
 			renderedId: '',
 			showAttachments: false,
 			showBacklinks: false,
+			showHistory: false,
+			mdiHistory,
 			mdiLinkVariant,
 			dueDraft: null,
 			mdiAlarm, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
@@ -392,6 +406,10 @@ export default {
 				this.renderedId = note.id
 				this.rendering = false
 			}
+		},
+		restoreVersion({ title, body }) {
+			this.showHistory = false
+			this.$emit('update', { title, body, baseUpdatedTime: this.note.baseUpdatedTime })
 		},
 		async startAddTag() {
 			this.newTag = ''

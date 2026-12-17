@@ -24,11 +24,15 @@ class ItemParser {
 	public const TYPE_RESOURCE = 4;
 	public const TYPE_TAG = 5;
 	public const TYPE_NOTE_TAG = 6;
+	public const TYPE_REVISION = 13;
 
 	/** Item types JoplinNC keeps in its database. */
-	public const STORED_TYPES = [self::TYPE_NOTE, self::TYPE_FOLDER, self::TYPE_RESOURCE, self::TYPE_TAG, self::TYPE_NOTE_TAG];
+	public const STORED_TYPES = [self::TYPE_NOTE, self::TYPE_FOLDER, self::TYPE_RESOURCE, self::TYPE_TAG, self::TYPE_NOTE_TAG, self::TYPE_REVISION];
 
 	private const TIME_FIELDS = ['created_time', 'updated_time', 'user_created_time', 'user_updated_time'];
+
+	/** Written as JSON string literals (revisions). */
+	public const JSON_FIELDS = ['title_diff', 'body_diff'];
 
 	/**
 	 * @return array<string, mixed> properties, plus "title" and (for notes) "body"
@@ -63,6 +67,13 @@ class ItemParser {
 
 		$item = [];
 		foreach ($props as $key => $value) {
+			if (in_array($key, self::JSON_FIELDS, true) && $value !== '') {
+				// Revision diffs are JSON strings in the file (BaseItem.unserialize_format()).
+				$value = json_decode($value);
+				if (!is_string($value)) {
+					throw new \InvalidArgumentException('Invalid ' . $key . ' in Joplin item');
+				}
+			}
 			$item[$key] = $this->unescape($key, $value);
 		}
 		$item['type_'] = $type;

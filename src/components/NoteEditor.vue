@@ -102,6 +102,7 @@ import { clickedDiagramId, diagramIdIn, diagramLink, drawioUrl, LINK_RE, loadDia
 import DiagramDialog from './DiagramDialog.vue'
 import NoteLinkDialog from './NoteLinkDialog.vue'
 import { noteLink, t } from '../util.js'
+import { REVISION_INTERVAL_MS, revisionFor } from '../revisions.js'
 
 /** Save this long after the last keystroke. */
 const SAVE_DELAY_MS = 1500
@@ -141,6 +142,9 @@ export default {
 			diagram: null,
 			drawioEnabled: !!drawioUrl(),
 			linking: false,
+			/** The note as it was when editing started; saved to the history before the first change. */
+			original: { title: this.note.title, body: this.note.body, baseUpdatedTime: this.note.baseUpdatedTime },
+			historyChecked: false,
 			mdiDraw, mdiEyeOutline, mdiLinkVariant, mdiPaperclip, mdiPencilOutline, mdiViewSplitVertical,
 		}
 	},
@@ -219,6 +223,7 @@ export default {
 			this.status = 'saving'
 			this.errorText = ''
 			try {
+				await this.keepOldVersion()
 				const result = await api.updateNote(this.note.id, { baseUpdatedTime: this.base, title, body })
 				if (result.conflictId) {
 					// Changed in another Joplin app: our text is now a conflict copy, the other version stays.
@@ -233,6 +238,23 @@ export default {
 				this.status = 'error'
 				this.errorText = t('Could not save: {error}', { error: e.message })
 				if (e.status === 404) this.$emit('deleted')
+			}
+		},
+		/**
+		 * Like Joplin's RevisionService for a note that had not been changed for a while:
+		 * before the first change, its old text is saved to the note history.
+		 */
+		async keepOldVersion() {
+			if (this.historyChecked) return
+			this.historyChecked = true
+			const old = this.original
+			if (!old.baseUpdatedTime || Date.now() - old.baseUpdatedTime < REVISION_INTERVAL_MS) return
+			try {
+				const data = revisionFor(old, (await api.revisions(this.note.id)).revisions || [])
+				if (data) await api.saveRevision(this.note.id, data)
+			} catch (e) {
+				// The history is a bonus: saving the note matters more.
+				console.warn('JoplinNC: could not save the old version to the history', e)
 			}
 		},
 		onPickFiles(event) {

@@ -119,6 +119,77 @@ class WriteService {
 		});
 	}
 
+	/**
+	 * Saves the current version of a note to its history (a Joplin revision), so it can be
+	 * restored later; used before the note is overwritten. The browser makes the title and
+	 * body diffs against the newest revision ($parentId, '' if there is none) with the same
+	 * diff library as Joplin; the metadata diff is made here.
+	 *
+	 * @param int $baseUpdatedTime updated_time of the note version the diffs lead to
+	 * @return array{id: string} id of the new revision, '' if there was nothing to save
+	 */
+	public function saveRevision(string $userId, string $noteId, string $parentId, string $titleDiff,
+		string $bodyDiff, int $baseUpdatedTime): array {
+		$this->requireId($noteId);
+		if ($parentId !== '') {
+			$this->requireId($parentId);
+		}
+		try {
+			$titleDiff = RevisionMetadata::textPatch($titleDiff === '' ? '[]' : $titleDiff);
+			$bodyDiff = RevisionMetadata::textPatch($bodyDiff === '' ? '[]' : $bodyDiff);
+		} catch (\InvalidArgumentException|\JsonException) {
+			throw new WriteException('Invalid revision.');
+		}
+
+		return $this->withLock($userId, function (SyncTarget $c) use ($userId, $noteId, $parentId, $titleDiff, $bodyDiff, $baseUpdatedTime) {
+			$raw = $this->clients->withRetry($userId, $c, fn (SyncTarget $cl) => $cl->getItemContent($noteId . '.md'));
+			if ($raw === null) {
+				throw new WriteException('This note was deleted in another Joplin app.', 404);
+			}
+			$note = $this->parser->parse($raw);
+			if ((int)$note['type_'] !== ItemParser::TYPE_NOTE || $note['id'] !== $noteId || !empty($note['encryption_applied'])) {
+				throw new WriteException('This note cannot be changed (encrypted or unexpected type).', 409);
+			}
+			if ((int)$note['updated_time'] !== $baseUpdatedTime) {
+				throw new WriteException('The note was changed in another Joplin app. Please try again.', 409);
+			}
+			$revisions = $this->items->revisions($userId, $noteId);
+			$latest = $revisions === [] ? '' : $revisions[count($revisions) - 1]['id'];
+			if ($parentId !== $latest) {
+				throw new WriteException('The note history was changed in another Joplin app. Please try again.', 409);
+			}
+			try {
+				$parentMd = $parentId === '' ? [] : RevisionMetadata::merged($revisions, $parentId);
+				$mdDiff = RevisionMetadata::diff($parentMd, RevisionMetadata::ofNote($note));
+			} catch (\InvalidArgumentException|\JsonException) {
+				throw new WriteException('The note history cannot be read (it may be encrypted).', 409);
+			}
+			if ($titleDiff === '[]' && $bodyDiff === '[]' && RevisionMetadata::isEmpty($mdDiff)) {
+				return ['id' => ''];
+			}
+
+			$now = $this->now();
+			$revision = $this->serializer->newItem(ItemParser::TYPE_REVISION, [
+				'id' => $this->newId(),
+				'parent_id' => $parentId,
+				'item_type' => ItemParser::TYPE_NOTE,
+				'item_id' => $noteId,
+				// Like RevisionService for an old note: a recent time, so Joplin's cleanup
+				// of revisions older than the history limit does not remove it right away.
+				'item_updated_time' => max((int)$note['updated_time'], $now - 1),
+				'title_diff' => $titleDiff,
+				'body_diff' => $bodyDiff,
+				'metadata_diff' => $mdDiff,
+				'encryption_applied' => 0,
+				'updated_time' => $now,
+				'created_time' => $now,
+				'is_locked' => 0,
+			]);
+			$this->upload($userId, $c, $revision);
+			return ['id' => $revision['id']];
+		});
+	}
+
 	/** Creates a notebook (optionally inside another one). */
 	public function createFolder(string $userId, string $title, string $parentId = ''): array {
 		if ($parentId !== '') {
