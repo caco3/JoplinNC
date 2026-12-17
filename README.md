@@ -98,8 +98,17 @@ This app is developed with AI assistance (Claude), reviewed and tested by a huma
 
 ```
 npm ci && npm run build
-tools/deploy.sh [ssh-host] [nextcloud-dir]   # build, rsync to a Nextcloud and enable the app
+npm test                                     # frontend unit tests (Vitest)
+composer install && vendor/bin/phpunit       # PHP unit tests
+tools/package.sh                             # build/joplinnc-<version>.tar.gz
+tools/deploy.sh <ssh-host> [nextcloud-dir]   # build, rsync to a Nextcloud and enable the app
 ```
+
+GitHub Actions runs the tests on every push (PHP 8.2–8.4) and attaches the app package to the run.
+Pushing a tag `v<version>` that matches `appinfo/info.xml` publishes a release with the package.
+
+The PHP tests check that Joplin items are written back byte for byte, using invented items in
+`tests/fixtures/items/` that follow the format of real Joplin 3.x sync data.
 
 ## License
 

@@ -1,0 +1,25 @@
+{
+	"name": "caco3/joplinnc",
+	"description": "Joplin notes in Nextcloud (development tools only; the app has no Composer dependencies)",
+	"license": "AGPL-3.0-or-later",
+	"type": "project",
+	"autoload-dev": {
+		"psr-4": {
+			"OCA\\JoplinNC\\": "lib/",
+			"OCA\\JoplinNC\\Tests\\": "tests/"
+		}
+	},
+	"require-dev": {
+		"phpunit/phpunit": "^11.5"
+	},
+	"config": {
+		"platform": {
+			"php": "8.2.0"
+		},
+		"sort-packages": true
+	},
+	"scripts": {
+		"lint": "find lib tests -name '*.php' -print0 | xargs -0 -n1 php -l",
+		"test": "phpunit"
+	}
+}

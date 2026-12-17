@@ -19,8 +19,11 @@ desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPD
   refuse when info.json says E2EE is on, re-read the remote item before uploading, and on a
   title/body conflict upload the user's version as a conflict copy (`is_conflict`,
   `conflict_original_id`) and keep the remote one — like Joplin's Synchronizer/handleConflictAction.
-- `ItemSerializer` must stay the exact inverse of `ItemParser`: run `php tests/roundtrip.php <dir>`
-  on a folder of real sync items (a backup) after changing either.
+- `ItemSerializer` must stay the exact inverse of `ItemParser`: run the unit tests, and
+  `php tests/roundtrip.php <dir>` on a folder of real sync items (a backup), after changing either.
+- Tests: `npm test` (Vitest, `tests/js`) and `vendor/bin/phpunit` (`tests/Unit`; fixtures in
+  `tests/fixtures/items` are invented, never commit real notes). Local PHP lacks mbstring: run
+  composer/phpunit in Docker (`composer:2`, `php:8.2-cli`). Add tests with every feature.
 - Never send credentials or session ids to the browser; store them via `CredentialStore` (ICrypto).
 - No browser-side storage of notes (public-PC use case); API responses with notes: `Cache-Control: no-store`.
 - Target Nextcloud 33–35, PHP 8.2 (dev server runs PHP 8.3 on FreeBSD with NFS home and
