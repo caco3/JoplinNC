@@ -15,7 +15,8 @@ desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPD
 - Joplin Server rejects requests whose Host does not match its APP_BASE_URL ("Invalid origin")
 
 ## Rules
-- All writes go through `WriteService`: Joplin sync lock (type 1, client type 1, per-user client id),
+- All writes go through `WriteService`: Joplin sync lock on Joplin Server (type 1, client type 1, per-user client id;
+  note: Joplin 3.x's own LockHandler is hard-disabled, so locks are only a courtesy, not a safety net),
   refuse when info.json says E2EE is on, re-read the remote item before uploading, and on a
   title/body conflict upload the user's version as a conflict copy (`is_conflict`,
   `conflict_original_id`) and keep the remote one — like Joplin's Synchronizer/handleConflictAction.
@@ -34,5 +35,6 @@ desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPD
 Keep Joplin-specific sync logic behind an interface so more backends can be added:
 1. **Joplin Server** (first, phases 0–3): delta API, `api/locks`
 2. **WebDAV** (later): Joplin's WebDAV/Nextcloud sync target; delta = full listing (PROPFIND) + compare,
-   locks as files under `locks/`. Reference: `packages/lib/file-api-driver-webdav.js`
+   no locks needed (Joplin 3.x does not use them). Reference: `packages/lib/file-api-driver-webdav.js`
+   (Joplin sources: /media/data/nc-vms/joplin-src, v3.7.24, sparse)
 3. **Folder in the same Nextcloud** (later): Joplin sync folder read via Nextcloud's Files API, no HTTP
