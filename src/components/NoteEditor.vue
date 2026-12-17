@@ -327,6 +327,8 @@ export default {
 .note-editor__code { flex: 1; min-width: 0; min-height: 0; position: relative; }
 .note-editor__loading { margin-top: 40px; }
 .note-editor__code :deep(.cm-editor), .note-editor__code :deep(.cm-editor.cm-focused) { outline: none !important; box-shadow: none !important; border: 0 !important; }
+/* Nextcloud styles every contenteditable element like an input field; CodeMirror's content is one. */
+.note-editor__code :deep(.cm-content) { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; outline: none !important; background: transparent !important; margin: 0 !important; }
 .note-editor__preview { flex: 1; min-width: 0; border: 0; border-left: 1px solid var(--color-border); background: var(--color-main-background); }
 .note-editor--preview .note-editor__preview { border-left: 0; }
 </style>

@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace OCA\JoplinNC\BackgroundJob;
 
 use OCA\JoplinNC\AppInfo\Application;
+use OCA\JoplinNC\Service\AppSettings;
 use OCA\JoplinNC\Service\SyncService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJob;
@@ -15,7 +16,7 @@ use OCP\Config\IUserConfig;
 use Psr\Log\LoggerInterface;
 
 /**
- * Syncs every configured user from Joplin Server, every 5 minutes.
+ * Syncs every configured user from Joplin Server, by default every 5 minutes (admin setting).
  */
 class SyncJob extends TimedJob {
 	public function __construct(
@@ -23,9 +24,10 @@ class SyncJob extends TimedJob {
 		private SyncService $sync,
 		private IUserConfig $userConfig,
 		private LoggerInterface $logger,
+		AppSettings $settings,
 	) {
 		parent::__construct($time);
-		$this->setInterval(5 * 60);
+		$this->setInterval($settings->syncInterval() * 60);
 		$this->setTimeSensitivity(IJob::TIME_SENSITIVE);
 	}
 

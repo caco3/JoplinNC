@@ -68,14 +68,14 @@ At the time of writing (December 2026), these are the ways to use Joplin notes i
 - End-to-end encryption in Joplin must be **off**
 - If the Joplin Server is on a local network address (e.g. `192.168.x.x`), the Nextcloud admin must allow that: `occ config:system:set allow_local_remote_servers --value true --type boolean`. Nextcloud blocks such connections by default to protect against server-side request forgery.
 
-### draw.io editor
+### Admin settings
 
-Diagrams are drawn in the draw.io editor, which runs in a frame. By default it is loaded from `https://embed.diagrams.net/`; the diagram itself is passed to the editor inside the browser and is not uploaded to diagrams.net. To use a self-hosted draw.io (for example the `jgraph/drawio` Docker image) or to turn diagrams off:
+*Administration settings → Additional settings → JoplinNC*:
 
-```sh
-occ config:app:set joplinnc drawio_url --value https://drawio.example.com/
-occ config:app:set joplinnc drawio_url --value ''   # off
-```
+- **draw.io diagrams**: on or off, and the address of the draw.io editor. By default it is loaded from `https://embed.diagrams.net/`; the diagram itself is passed to the editor inside the browser and is not uploaded to diagrams.net. You can run your own copy, for example with the `jgraph/drawio` Docker image.
+- **Background sync interval** (5–1440 minutes, default 5).
+
+The same with occ: `occ config:app:set joplinnc drawio_url --value https://drawio.example.com/` (`''` turns diagrams off), `occ config:app:set joplinnc sync_interval --value 15 --type integer`.
 
 ## Roadmap
 
@@ -84,7 +84,6 @@ occ config:app:set joplinnc drawio_url --value ''   # off
 - [ ] **Joplin sync folder in the same Nextcloud**, read through Nextcloud's file API
 - [ ] Note history (Joplin revisions): view and restore older versions
 - [ ] Insert links to other notes; show backlinks
-- [ ] Admin settings page (draw.io editor address, sync interval)
 - [ ] Translations
 - [ ] Hardening and release on the Nextcloud App Store
 
