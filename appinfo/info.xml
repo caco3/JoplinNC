@@ -9,7 +9,7 @@
 Nextcloud syncs your notes from Joplin Server in the background, so the app opens instantly in any browser, also on public computers, without downloading your notes into the browser.
 
 Not affiliated with the Joplin project or Nextcloud GmbH. Developed with AI assistance.]]></description>
-    <version>0.6.5</version>
+    <version>0.6.6</version>
     <licence>agpl</licence>
     <author homepage="https://github.com/caco3">CaCO3</author>
     <namespace>JoplinNC</namespace>
