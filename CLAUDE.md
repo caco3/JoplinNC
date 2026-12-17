@@ -58,8 +58,8 @@ desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPD
   (title/body/meta/mime sealed with HKDF(master key, user) via E2eeSession; ItemRepository::dec() opens them).
 - Master keys live only in the Nextcloud session (E2eeSession, unlock/lock need #[UseSession]).
 - Search/backlinks with sealed rows are done in PHP (no SQL LIKE on ciphertext).
-- Test vectors: tests/fixtures/e2ee (Joplin CLI, password Geheim-Test-1). Joplin CLI test profile:
-  /media/data/nc-vms/joplix-test/profile-e2ee (WebDAV folder admin/files/JoplinE2EE on the VM).
+- Test vectors: tests/fixtures/e2ee (Joplin CLI, password Geheim-Test-1). End-to-end checks with the
+  Joplin CLI: tests/integration (scenario webdav-e2ee).
 
 ## Sync backends
 Keep Joplin-specific sync logic behind an interface so more backends can be added:
@@ -67,5 +67,5 @@ Keep Joplin-specific sync logic behind an interface so more backends can be adde
 2. **WebDAV** (`WebDavClient`, done): Joplin's WebDAV/Nextcloud sync target; delta = PROPFIND listing, ETags
    compared with the last listing (`TargetState`, app data); session cookies avoid Nextcloud's per-request password hash;
    no locks needed (Joplin 3.x does not use them). Reference: `packages/lib/file-api-driver-webdav.js`
-   (Joplin sources: /media/data/nc-vms/joplin-src, v3.7.24, sparse)
+   (Joplin sources v3.7.24)
 3. **Folder in the same Nextcloud** (later): Joplin sync folder read via Nextcloud's Files API, no HTTP
