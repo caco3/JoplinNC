@@ -164,7 +164,7 @@ From the code review and security audit of December 2026; the other findings are
 **Tests**
 - [ ] Integration checks for: turning on end-to-end encryption in a Joplin app (plain copies are removed), the sync lock renewal while trashing a large notebook, a sync that sees an older version of a note just saved in JoplinNC.
 - [ ] Browser tests for: saving a diagram from the note view (and its error), the "only the first 1000 notes" hint, links and scroll position in the editor preview, the error shown when the first load fails.
-- [ ] Unit test coverage is low outside the parser, serializer and crypto (≈ 15 % of PHP lines; controllers, `ItemRepository`, `SyncService` and `WriteService` are only covered by the integration tests). JS: `editor.js` and `api.js` have almost no unit tests, and Vue components cannot be measured yet.
+- [ ] Unit test coverage is low outside the parser, serializer and crypto (≈ 15 % of PHP lines; controllers, `ItemRepository`, `SyncService` and `WriteService` are only covered by the integration tests, which reach ≈ 73 % of PHP lines; not reached at all: the background sync job, the admin settings and the uninstall step). JS: `editor.js` and `api.js` have almost no unit tests, and Vue components cannot be measured yet.
 - [ ] Set up ESLint (there is no `eslint.config.*` yet).
 
 **Frontend**
@@ -172,7 +172,8 @@ From the code review and security audit of December 2026; the other findings are
 - [ ] The renderer chunk is ≈ 500 KB compressed (mostly Joplin's renderer, KaTeX and highlight.js); load rarely used parts only when a note needs them.
 
 **Maintenance**
-- [ ] Look at the open Dependabot alerts on GitHub and update the affected npm packages.
+- [x] Look at the open Dependabot alerts on GitHub and update the affected npm packages (0.10.1: patched renderer packages via npm `overrides`; the one left, `elliptic`, has no fixed release and is only used by the build).
+- [ ] Drop the `overrides` in `package.json` once `@joplin/renderer` ships patched markdown-it and KaTeX versions itself.
 
 ## Not affiliated
 
