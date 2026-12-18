@@ -4,6 +4,12 @@ Read and edit your **Joplin** notes inside Nextcloud, from Joplin Server or a We
 
 JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcloud syncs your notes from your Joplin sync target in the background and keeps them in its database. The browser only shows them. So the app opens instantly in any browser, including on public computers, and leaves no copy of your notes behind.
 
+**Why JoplinNC**
+
+- **Direct line to your Joplin Server:** JoplinNC talks to Joplin Server through its API, just like the Joplin apps do. Your notes stay where they are and your Joplin apps keep their sync target; there is no need to move everything into a Nextcloud folder. (A WebDAV / Nextcloud sync folder works too.)
+- **Fast:** the Nextcloud server keeps your notes in sync in the background and fetches only what changed (Joplin Server's delta API; about 0.1 s when nothing changed). The app opens at once, on any computer, also with thousands of notes, because nothing has to be downloaded into the browser first.
+- **Easy setup:** enable the app, enter the Joplin Server address, your e-mail and password. No second domain, no build, nothing to install in the browser.
+
 > **Status:** early development. Reading works. Editing works and has been tested against a live Joplin Server and a WebDAV folder shared with the Joplin CLI, but is new. Keep backups.
 
 ![Notebooks, note list and a note with an image and a checklist](docs/screenshots/overview.png)
@@ -44,52 +50,52 @@ JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcl
 
 ## How it compares
 
-At the time of writing (December 2026), these are the ways to use Joplin notes in a browser on your own server.
+At the time of writing (December 2026), these are the ways to use Joplin notes in a browser on your own server. JoplinNC is the only one that is a Nextcloud app **and** syncs directly with a Joplin Server; with a WebDAV folder it works too.
 
 ✅ yes / good · ⚠️ limited or watch out · ❌ no / poor · ❔ not checked by us (corrections welcome) · – does not apply  
 Speed: 🚀 fast · 🐌 slow · 🚀🐌 fast with few notes, slow with many
 
 The numbers in the first column point to the [notes below the table](#notes-on-the-comparison).
 
-| | **JoplinNC** | **Joplin web app** (self-hosted) | **Joplix** 2026.11.65 (Nextcloud app) |
-|---|:-:|:-:|:-:|
-| ***Setup*** | | | |
-| Works with Joplin Server <sup>[1](#n1)</sup> | ✅ | ✅ | ❌ |
-| Works with a WebDAV / Nextcloud sync folder | ✅ | ❔ | ✅ |
-| Your Joplin apps keep their current sync target <sup>[1](#n1)</sup> | ✅ | ✅ | ⚠️ |
-| Works without a Nextcloud | ❌ | ✅ | ❌ |
-| Easy to install <sup>[2](#n2)</sup> | ✅ | ❌ | ⚠️ |
-| In the Nextcloud App Store | ⚠️ | – | ❌ |
-| Made by the Joplin project | ❌ | ✅ | ❌ |
-| ***Speed*** <sup>[3](#n3)</sup> | | | |
-| First load on a new or public PC | 🚀 | 🐌 | 🚀🐌 |
-| Later loads | 🚀 | 🚀 | 🐌 |
-| Opening and saving notes in a large collection | 🚀 | 🚀 | 🐌 |
-| ***Privacy and security*** | | | |
-| No notes left on the computer <sup>[4](#n4)</sup> | ✅ | ❌ | ❌ |
-| Notes readable only on the sync target <sup>[5](#n5)</sup> | ❌ | ❌ | ❌ |
-| End-to-end encryption <sup>[6](#n6)</sup> | ✅ | ✅ | ❌ |
-| Log in with the Nextcloud account (and its 2FA) | ✅ | ❌ | ✅ |
-| Sync password never reaches the browser | ✅ | ❌ | ✅ |
-| ***Sync safety*** | | | |
-| Re-reads a note before saving it | ✅ | ✅ | ✅ |
-| Conflict copies like the Joplin apps <sup>[7](#n7)</sup> | ✅ | ✅ | ❌ |
-| Leaves no extra files in the sync folder | ✅ | ✅ | ❌ |
-| ***Interface*** | | | |
-| Desktop-like layout (notebooks, list, note side by side) | ✅ | ❌ | ✅ |
-| Usable on a phone | ✅ | ✅ | ❔ |
-| Translated into other languages | ❌ | ✅ | ❌ |
-| ***Notes*** | | | |
-| Markdown editor with live preview side by side | ✅ | ❔ | ❌ |
-| Joplin's renderer (tables, math, code highlighting, HTML) | ✅ | ✅ | ❌ |
-| To-dos with due dates | ✅ | ✅ | ❌ |
-| Tags | ✅ | ✅ | ❔ |
-| Attachments and images | ✅ | ✅ | ❔ |
-| Trash | ✅ | ✅ | ❌ |
-| draw.io diagrams (Joplin draw.io plugin format) | ✅ | ❔ | ❔ |
-| Links between notes | ✅ | ✅ | ❔ |
-| Backlinks ("Linked from") | ✅ | ❔ | ❔ |
-| Note history | ✅ | ❔ | ❔ |
+| | **JoplinNC** | **Joplin web app** (self-hosted) | **Joplix** 2026.11.65 (Nextcloud app) | **Joplin for Nextcloud** 1.5 (`joplin_nc_app`) <sup>[8](#n8)</sup> | **Note4ALL** 0.1 (Nextcloud app) <sup>[9](#n9)</sup> |
+|---|:-:|:-:|:-:|:-:|:-:|
+| ***Setup*** | | | | | |
+| Works with Joplin Server <sup>[1](#n1)</sup> | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Works with a WebDAV / Nextcloud sync folder | ✅ | ❔ | ✅ | ✅ | ✅ |
+| Your Joplin apps keep their current sync target <sup>[1](#n1)</sup> | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ |
+| Works without a Nextcloud | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Easy to install <sup>[2](#n2)</sup> | ✅ | ❌ | ⚠️ | ✅ | ⚠️ |
+| In the Nextcloud App Store | ⚠️ | – | ❌ | ✅ | ✅ |
+| Made by the Joplin project | ❌ | ✅ | ❌ | ❌ | ⚠️ |
+| ***Speed*** <sup>[3](#n3)</sup> | | | | | |
+| First load on a new or public PC | 🚀 | 🐌 | 🚀🐌 | ❔ | 🐌 |
+| Later loads | 🚀 | 🚀 | 🐌 | ❔ | 🚀 |
+| Opening and saving notes in a large collection | 🚀 | 🚀 | 🐌 | ❔ | 🚀 |
+| ***Privacy and security*** | | | | | |
+| No notes left on the computer <sup>[4](#n4)</sup> | ✅ | ❌ | ❌ | ❔ | ❌ |
+| Notes readable only on the sync target <sup>[5](#n5)</sup> | ❌ | ❌ | ❌ | ❌ | ❌ |
+| End-to-end encryption <sup>[6](#n6)</sup> | ✅ | ✅ | ❌ | ❌ | ✅ |
+| Log in with the Nextcloud account (and its 2FA) | ✅ | ❌ | ✅ | ✅ | ✅ |
+| Sync password never reaches the browser | ✅ | ❌ | ✅ | ✅ | ✅ |
+| ***Sync safety*** | | | | | |
+| Re-reads a note before saving it | ✅ | ✅ | ✅ | ❔ | ✅ |
+| Conflict copies like the Joplin apps <sup>[7](#n7)</sup> | ✅ | ✅ | ❌ | ❌ | ✅ |
+| Leaves no extra files in the sync folder | ✅ | ✅ | ❌ | ❌ | ✅ |
+| ***Interface*** | | | | | |
+| Desktop-like layout (notebooks, list, note side by side) | ✅ | ❌ | ✅ | ✅ | ❌ |
+| Usable on a phone | ✅ | ✅ | ❔ | ❔ | ✅ |
+| Translated into other languages | ❌ | ✅ | ❌ | ❌ | ✅ |
+| ***Notes*** | | | | | |
+| Markdown editor with live preview side by side | ✅ | ❔ | ❌ | ❔ | ❔ |
+| Joplin's renderer (tables, math, code highlighting, HTML) | ✅ | ✅ | ❌ | ❌ | ✅ |
+| To-dos with due dates | ✅ | ✅ | ❌ | ❌ | ✅ |
+| Tags | ✅ | ✅ | ❔ | ❌ | ✅ |
+| Attachments and images | ✅ | ✅ | ❔ | ❌ | ✅ |
+| Trash | ✅ | ✅ | ❌ | ⚠️ | ✅ |
+| draw.io diagrams (Joplin draw.io plugin format) | ✅ | ❔ | ❔ | ❌ | ❔ |
+| Links between notes | ✅ | ✅ | ❔ | ❔ | ✅ |
+| Backlinks ("Linked from") | ✅ | ❔ | ❔ | ❔ | ❔ |
+| Note history | ✅ | ❔ | ❔ | ❔ | ❔ |
 
 #### Notes on the comparison
 
@@ -104,6 +110,9 @@ The numbers in the first column point to the [notes below the table](#notes-on-t
 5. <a id="n5"></a>JoplinNC: Joplin Server or the sync folder **and** the Nextcloud database. Joplin web app: the sync target and every browser that was used. Joplix: the Nextcloud server (the sync folder, plus a full-text index and backup copies of edited notes in your files). With end-to-end encryption, JoplinNC's database holds the notes only encrypted (see the [security notes](#security-notes)).
 6. <a id="n6"></a>JoplinNC asks for the master password once per session and keeps it only in that session; the notes stay encrypted in the Nextcloud database, and while unlocked the Nextcloud server decrypts them to show them. The Joplin web app takes the keys in the browser.
 7. <a id="n7"></a>If a note changed elsewhere, JoplinNC saves your version as a conflict copy exactly like the Joplin apps, so no change is silently lost. Joplix refuses to save and you have to copy your text by hand; it also keeps backup copies inside the Joplin sync folder that are never cleaned up.
+
+8. <a id="n8"></a>**Joplin for Nextcloud** ([reidellawfirm/joplin-nc-app](https://github.com/reidellawfirm/joplin-nc-app), GPL-3.0, Nextcloud 34–35): read from its README and source code, not tested hands-on. The admin selects the Nextcloud folder the Joplin apps sync to; the app reads the sync files from there and renders Markdown with its own renderer (marked), so to-dos, tags, attachments and encrypted notes are not handled. Despite "strictly read-only" in its README, version 1.5 can create, edit and delete notes and notebooks; deleted items are moved to a folder `.joplin_nc_app-trash` inside the sync folder, and there is no conflict handling.
+9. <a id="n9"></a>**Note4ALL** ([notDIRK/note4all](https://github.com/notDIRK/note4all)): read from its README, not tested hands-on. It ships the official Joplin web app (so it behaves like the "Joplin web app" column) inside Nextcloud, pre-configured to sync with the folder `Joplin/` in your Nextcloud files; Joplin Server is not supported. For isolation it needs a second host name for your Nextcloud (DNS, certificate, `trusted_domains`, web server rule), or a weaker opt-in to run on the Nextcloud address. Like the web app, it keeps all notes in the browser.
 
 The Joplin web app can be put behind your own reverse proxy login. Joplix needs no Joplin password: it reads your files directly. Its interface is in German only.
 
