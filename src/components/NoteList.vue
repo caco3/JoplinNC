@@ -15,7 +15,7 @@
 		</div>
 		<div class="note-list__header">
 			<span class="note-list__heading" :title="heading">{{ heading }}</span>
-			<span class="note-list__count">{{ notes.length }}</span>
+			<span class="note-list__count">{{ notes.length }}{{ truncated ? '+' : '' }}</span>
 			<NcActions v-if="canCreate" :aria-label="t('New')" :force-menu="true">
 				<template #icon>
 					<NcIconSvgWrapper :path="mdiPlus" />
@@ -95,6 +95,11 @@
 			</li>
 		</ul>
 		<NcLoadingIcon v-if="loading && !notes.length" class="note-list__loading" />
+		<NcEmptyContent v-else-if="error && !notes.length" :name="t('The notes could not be loaded')" :description="error">
+			<template #icon>
+				<NcIconSvgWrapper :path="mdiNoteTextOutline" />
+			</template>
+		</NcEmptyContent>
 		<NcEmptyContent v-else-if="!notes.length" :name="query ? t('No notes found') : t('No notes')">
 			<template #icon>
 				<NcIconSvgWrapper :path="mdiNoteTextOutline" />
@@ -128,6 +133,9 @@
 					<span v-if="showFolder && folderTitle(note.parentId)" class="note-list__folder">{{ folderTitle(note.parentId) }} · </span>{{ note.excerpt }}
 				</template>
 			</NcListItem>
+			<li v-if="truncated" class="note-list__more">
+				{{ t('Only the first {count} notes are shown. Search or pick a notebook to find the others.', { count: notes.length }) }}
+			</li>
 		</ul>
 	</div>
 </template>
@@ -160,6 +168,9 @@ export default {
 	},
 	props: {
 		notes: { type: Array, required: true },
+		/** Only the first notes of a longer list were returned. */
+		truncated: { type: Boolean, default: false },
+		error: { type: String, default: '' },
 		selected: { type: String, default: '' },
 		query: { type: String, default: '' },
 		loading: { type: Boolean, default: false },
@@ -236,6 +247,7 @@ export default {
 .note-list__error-hint { color: var(--color-text-maxcontrast); }
 .note-list__error-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .note-list__items { overflow-y: auto; flex: 1; padding: 0 4px 8px; }
+.note-list__more { padding: 12px; color: var(--color-text-maxcontrast); text-align: center; }
 .note-list__loading { margin-top: 40px; }
 .note-list__trashed-folders { padding: 0 8px 8px 16px; border-bottom: 1px solid var(--color-border); margin-bottom: 4px; }
 .note-list__trashed-folders li { display: flex; align-items: center; gap: 8px; }

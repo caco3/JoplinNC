@@ -39,7 +39,9 @@ class ItemParser {
 	 * @throws \InvalidArgumentException on malformed content
 	 */
 	public function parse(string $content): array {
-		$lines = explode("\n", str_replace("\r\n", "\n", $content));
+		// Like BaseItem.unserialize(): split on \n only and trim only the property lines, so a body
+		// with Windows line endings (\r\n) keeps them and is written back unchanged.
+		$lines = explode("\n", $content);
 		$props = [];
 		$bodyLines = [];
 

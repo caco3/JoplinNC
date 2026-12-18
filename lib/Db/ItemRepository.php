@@ -8,6 +8,7 @@ namespace OCA\JoplinNC\Db;
 
 use OCA\JoplinNC\Service\E2eeSession;
 use OCA\JoplinNC\Service\ItemParser;
+use OCP\DB\Exception as DbException;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 
@@ -106,11 +107,22 @@ class ItemRepository {
 		// Default JSON escaping keeps this ASCII-only, so it is safe without utf8mb4.
 		$row['meta'] = json_encode($meta, JSON_UNESCAPED_SLASHES);
 		$row['e2ee'] = $e2ee;
+		$isNote = (int)$item['type_'] === ItemParser::TYPE_NOTE;
+		$excerpt = $isNote ? self::excerpt((string)($item['body'] ?? '')) : null;
+		$links = $isNote ? self::links((string)($item['body'] ?? '')) : null;
+		if ($isNote) {
+			$row['excerpt'] = $this->enc($excerpt);
+			$row['links'] = $links;
+		}
 		if ($e2ee === self::SEALED) {
 			// Sealed values are base64, so they are safe without utf8mb4 too.
 			$row['title'] = $this->e2ee->seal((string)($item['title'] ?? ''));
 			if (isset($item['body'])) {
 				$row['body'] = $this->e2ee->seal((string)$item['body']);
+			}
+			if ($isNote) {
+				$row['excerpt'] = $this->e2ee->seal($excerpt);
+				$row['links'] = $this->e2ee->seal($links);
 			}
 			$row['meta'] = $this->e2ee->seal($row['meta']);
 			if (isset($row['mime'])) {
@@ -120,9 +132,25 @@ class ItemRepository {
 			$this->hasSealed[$userId] = true;
 		}
 
+		// The background sync and a user's change can store the same item at the same moment:
+		// the second insert then hits the unique index; once more is enough.
+		for ($attempt = 1; ; $attempt++) {
+			try {
+				$this->replace($userId, $item['id'], $row);
+				return;
+			} catch (DbException $e) {
+				if ($attempt > 1 || $e->getReason() !== DbException::REASON_UNIQUE_CONSTRAINT_VIOLATION) {
+					throw $e;
+				}
+			}
+		}
+	}
+
+	/** Deletes and inserts in one transaction. */
+	private function replace(string $userId, string $itemId, array $row): void {
 		$this->db->beginTransaction();
 		try {
-			$this->delete($userId, $item['id']);
+			$this->delete($userId, $itemId);
 			$qb = $this->db->getQueryBuilder();
 			$qb->insert(self::TABLE);
 			foreach ($row as $col => $value) {
@@ -134,6 +162,16 @@ class ItemRepository {
 			$this->db->rollBack();
 			throw $e;
 		}
+	}
+
+	/** Joplin's updated_time of an item, or null if it is not stored. */
+	public function updatedTime(string $userId, string $itemId): ?int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('updated_time')->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('item_id', $qb->createNamedParameter($itemId)));
+		$value = $qb->executeQuery()->fetchOne();
+		return $value === false ? null : (int)$value;
 	}
 
 	public function delete(string $userId, string $itemId): void {
@@ -209,7 +247,8 @@ class ItemRepository {
 	 *   folderIds: restrict to these notebooks (empty = all); view: 'notes' (default),
 	 *   'trash' or 'conflicts'; sort: 'updated' (default), 'created' or 'title'.
 	 */
-	public function notes(string $userId, array $filter, int $limit = 1000): array {
+	public function notes(string $userId, array $filter, int $limit = 1000, ?bool &$truncated = null): array {
+		$truncated = false;
 		$folderIds = $filter['folderIds'] ?? [];
 		$tagId = $filter['tagId'] ?? '';
 		$view = $filter['view'] ?? 'notes';
@@ -218,52 +257,82 @@ class ItemRepository {
 		$words = array_values(array_filter(preg_split('/\s+/', trim($filter['query'] ?? '')) ?: [], fn ($w) => $w !== ''));
 		// Sealed (end-to-end encrypted) notes can only be searched after decrypting them.
 		$searchInPhp = $words !== [] && $this->hasSealed($userId);
-
-		$qb = $this->db->getQueryBuilder();
-		$qb->select('item_id', 'parent_id', 'title', 'body', 'created_time', 'updated_time', 'user_updated_time', 'deleted_time', 'is_todo', 'todo_completed', 'todo_due', 'is_conflict', 'meta')
-			->from(self::TABLE)
-			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
-			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_NOTE, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->neq('e2ee', $qb->createNamedParameter(self::PENDING, IQueryBuilder::PARAM_INT)));
-		if (!$searchInPhp) {
-			$qb->setMaxResults($limit);
-		}
-		if ($view === 'trash') {
-			$qb->andWhere($qb->expr()->gt('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
-		} else {
-			$qb->andWhere($qb->expr()->eq('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
-			$qb->andWhere($qb->expr()->eq('is_conflict', $qb->createNamedParameter($view === 'conflicts' ? 1 : 0, IQueryBuilder::PARAM_INT)));
-		}
-		$qb->orderBy(match ($sort) {
-			'created' => 'created_time',
-			'title' => 'title',
-			default => 'user_updated_time',
-		}, $desc ? 'DESC' : 'ASC');
-		if ($folderIds !== []) {
-			$qb->andWhere($qb->expr()->in('parent_id', $qb->createNamedParameter($folderIds, IQueryBuilder::PARAM_STR_ARRAY)));
-		}
+		$noteIds = null;
 		if ($tagId !== '') {
 			$noteIds = $this->noteIdsForTag($userId, $tagId);
 			if ($noteIds === []) {
 				return [];
 			}
-			$qb->andWhere($qb->expr()->in('item_id', $qb->createNamedParameter($noteIds, IQueryBuilder::PARAM_STR_ARRAY)));
 		}
-		if (!($filter['showCompleted'] ?? true)) {
-			$qb->andWhere($qb->expr()->orX(
-				$qb->expr()->eq('is_todo', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)),
-				$qb->expr()->eq('todo_completed', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)),
-			));
+
+		$query = function (array $columns) use ($userId, $folderIds, $noteIds, $view, $filter, $words, $searchInPhp): IQueryBuilder {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select(...$columns)
+				->from(self::TABLE)
+				->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+				->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_NOTE, IQueryBuilder::PARAM_INT)))
+				->andWhere($qb->expr()->neq('e2ee', $qb->createNamedParameter(self::PENDING, IQueryBuilder::PARAM_INT)));
+			if ($view === 'trash') {
+				$qb->andWhere($qb->expr()->gt('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+			} else {
+				$qb->andWhere($qb->expr()->eq('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+				$qb->andWhere($qb->expr()->eq('is_conflict', $qb->createNamedParameter($view === 'conflicts' ? 1 : 0, IQueryBuilder::PARAM_INT)));
+			}
+			if ($folderIds !== []) {
+				$qb->andWhere($qb->expr()->in('parent_id', $qb->createNamedParameter($folderIds, IQueryBuilder::PARAM_STR_ARRAY)));
+			}
+			if ($noteIds !== null) {
+				$qb->andWhere($qb->expr()->in('item_id', $qb->createNamedParameter($noteIds, IQueryBuilder::PARAM_STR_ARRAY)));
+			}
+			if (!($filter['showCompleted'] ?? true)) {
+				$qb->andWhere($qb->expr()->orX(
+					$qb->expr()->eq('is_todo', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)),
+					$qb->expr()->eq('todo_completed', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)),
+				));
+			}
+			foreach ($searchInPhp ? [] : $words as $word) {
+				$like = '%' . $this->db->escapeLikeParameter($this->enc($word)) . '%';
+				$qb->andWhere($qb->expr()->orX(
+					$qb->expr()->iLike('title', $qb->createNamedParameter($like)),
+					$qb->expr()->iLike('body', $qb->createNamedParameter($like)),
+				));
+			}
+			return $qb;
+		};
+
+		// The list shows excerpts; full bodies are only read to search sealed notes.
+		$columns = ['item_id', 'parent_id', 'title', 'excerpt', 'created_time', 'updated_time', 'user_updated_time', 'deleted_time', 'is_todo', 'todo_completed', 'todo_due', 'is_conflict', 'meta'];
+		if ($searchInPhp) {
+			$columns[] = 'body';
 		}
-		foreach ($searchInPhp ? [] : $words as $word) {
-			$like = '%' . $this->db->escapeLikeParameter($this->enc($word)) . '%';
-			$qb->andWhere($qb->expr()->orX(
-				$qb->expr()->iLike('title', $qb->createNamedParameter($like)),
-				$qb->expr()->iLike('body', $qb->createNamedParameter($like)),
-			));
+		$order = null;
+		if ($sort === 'title' && !$searchInPhp) {
+			// Titles are compared in PHP (natural order, after decoding; sealed titles are
+			// ciphertext in SQL), so SQL cannot pick the first $limit: sort all titles first.
+			$titles = [];
+			$r = $query(['item_id', 'title'])->executeQuery();
+			while ($row = $r->fetch()) {
+				$titles[(string)$row['item_id']] = $this->dec($row['title']);
+			}
+			$r->closeCursor();
+			uasort($titles, fn ($a, $b) => ($desc ? -1 : 1) * strnatcasecmp($a, $b));
+			$truncated = count($titles) > $limit;
+			$order = array_flip(array_slice(array_keys($titles), 0, $limit));
+			if ($order === []) {
+				return [];
+			}
+			$qb = $query($columns);
+			$qb->andWhere($qb->expr()->in('item_id', $qb->createNamedParameter(array_keys($order), IQueryBuilder::PARAM_STR_ARRAY)));
+		} else {
+			$qb = $query($columns);
+			$qb->orderBy($sort === 'created' ? 'created_time' : ($sort === 'title' ? 'title' : 'user_updated_time'), $desc ? 'DESC' : 'ASC');
+			if (!$searchInPhp) {
+				$qb->setMaxResults($limit + 1); // one more, to know whether there are more
+			}
 		}
 
 		$notes = [];
+		$missing = [];
 		$r = $qb->executeQuery();
 		while ($row = $r->fetch()) {
 			$title = $this->dec($row['title']);
@@ -274,16 +343,20 @@ class ItemRepository {
 						continue 2;
 					}
 				}
-				if (count($notes) >= $limit) {
-					break;
-				}
+			}
+			if (count($notes) >= $limit) {
+				$truncated = true;
+				break;
+			}
+			if ($row['excerpt'] === null) {
+				$missing[] = (string)$row['item_id'];
 			}
 			$meta = $this->meta($row);
 			$notes[] = [
 				'id' => $row['item_id'],
 				'parentId' => (string)$row['parent_id'],
 				'title' => $title,
-				'excerpt' => $this->excerpt($this->dec($row['body'])),
+				'excerpt' => $row['excerpt'] === null ? '' : $this->dec($row['excerpt']),
 				'createdTime' => (int)($meta['user_created_time'] ?? 0) ?: (int)$row['created_time'],
 				'updatedTime' => (int)$row['user_updated_time'] ?: (int)$row['updated_time'],
 				'deletedTime' => (int)$row['deleted_time'],
@@ -296,8 +369,18 @@ class ItemRepository {
 		}
 		$r->closeCursor();
 
-		// Titles are compared in PHP: natural order, case-insensitive, after decoding.
-		if ($sort === 'title') {
+		if ($missing !== []) {
+			$filled = $this->backfill($userId, $missing);
+			foreach ($notes as &$n) {
+				if (isset($filled[$n['id']])) {
+					$n['excerpt'] = $filled[$n['id']]['excerpt'];
+				}
+			}
+			unset($n);
+		}
+		if ($order !== null) {
+			usort($notes, fn ($a, $b) => $order[$a['id']] <=> $order[$b['id']]);
+		} elseif ($sort === 'title') {
 			usort($notes, fn ($a, $b) => ($desc ? -1 : 1) * strnatcasecmp($a['title'], $b['title']));
 		}
 		// Stable re-ordering: uncompleted to-dos first, then search hits in the title.
@@ -406,8 +489,9 @@ class ItemRepository {
 	 * @return list<array{id: string, title: string}>
 	 */
 	public function backlinks(string $userId, string $noteId): array {
+		$noteId = strtolower($noteId);
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('item_id', 'title', 'body')
+		$qb->select('item_id', 'title', 'links')
 			->from(self::TABLE)
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
 			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_NOTE, IQueryBuilder::PARAM_INT)))
@@ -416,24 +500,70 @@ class ItemRepository {
 			->andWhere($qb->expr()->neq('item_id', $qb->createNamedParameter($noteId)))
 			->andWhere($qb->expr()->neq('e2ee', $qb->createNamedParameter(self::PENDING, IQueryBuilder::PARAM_INT)))
 			->orderBy('user_updated_time', 'DESC');
-		$sealed = $this->hasSealed($userId);
-		if (!$sealed) {
-			$qb->andWhere($qb->expr()->iLike('body', $qb->createNamedParameter('%:/' . $this->db->escapeLikeParameter($noteId) . '%')))
-				->setMaxResults(100);
+		if (!$this->hasSealed($userId)) {
+			// Sealed link lists can only be checked after decrypting them (small, unlike bodies).
+			$qb->andWhere($qb->expr()->orX(
+				$qb->expr()->like('links', $qb->createNamedParameter('% ' . $noteId . ' %')),
+				$qb->expr()->isNull('links'),
+			));
 		}
-		$links = [];
-		$r = $qb->executeQuery();
-		while ($row = $r->fetch()) {
-			// Only real links: (:/id) or (:/id#anchor), not the id inside other text.
-			if (preg_match('/\]\(\s*:\/' . $noteId . '(?:#[^)\s]*)?\s*(?:"[^"]*")?\)/i', $this->dec($row['body']))) {
-				$links[] = ['id' => $row['item_id'], 'title' => $this->dec($row['title'])];
-				if (count($links) >= 100) {
+		$rows = $qb->executeQuery()->fetchAll();
+		$missing = array_map(fn ($row) => (string)$row['item_id'], array_filter($rows, fn ($row) => $row['links'] === null));
+		$filled = $missing === [] ? [] : $this->backfill($userId, array_values($missing));
+		$out = [];
+		foreach ($rows as $row) {
+			$links = $row['links'] === null ? ($filled[$row['item_id']]['links'] ?? '') : $this->dec($row['links']);
+			if (str_contains($links, ' ' . $noteId . ' ')) {
+				$out[] = ['id' => $row['item_id'], 'title' => $this->dec($row['title'])];
+				if (count($out) >= 100) {
 					break;
 				}
 			}
 		}
-		$r->closeCursor();
-		return $links;
+		return $out;
+	}
+
+	/**
+	 * Fills excerpt and links of notes stored before these columns existed (sealed ones only
+	 * while unlocked, else just computed for this request).
+	 * @param list<string> $ids
+	 * @return array<string, array{excerpt: string, links: string}>
+	 */
+	private function backfill(string $userId, array $ids): array {
+		$out = [];
+		foreach (array_chunk($ids, 500) as $chunk) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('item_id', 'body', 'e2ee')->from(self::TABLE)
+				->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+				->andWhere($qb->expr()->in('item_id', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_STR_ARRAY)));
+			foreach ($qb->executeQuery()->fetchAll() as $row) {
+				$body = $this->dec($row['body']);
+				$values = ['excerpt' => self::excerpt($body), 'links' => self::links($body)];
+				$out[(string)$row['item_id']] = $values;
+				$sealed = (int)$row['e2ee'] === self::SEALED;
+				if ($sealed && !$this->e2ee->isUnlocked($userId)) {
+					continue;
+				}
+				$update = $this->db->getQueryBuilder();
+				$update->update(self::TABLE)
+					->set('excerpt', $update->createNamedParameter($sealed ? $this->e2ee->seal($values['excerpt']) : $this->enc($values['excerpt'])))
+					->set('links', $update->createNamedParameter($sealed ? $this->e2ee->seal($values['links']) : $values['links']))
+					->where($update->expr()->eq('user_id', $update->createNamedParameter($userId)))
+					->andWhere($update->expr()->eq('item_id', $update->createNamedParameter((string)$row['item_id'])));
+				$update->executeStatement();
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Ids of the notes and other items a note body links to, as " id1 id2 " (lower case).
+	 * Only real links: (:/id), (:/id#anchor) or (:/id "title"), not an id inside other text.
+	 */
+	public static function links(string $body): string {
+		preg_match_all('/\]\(\s*:\/([a-f0-9]{32})(?:#[^)\s]*)?\s*(?:"[^"]*")?\)/i', $body, $m);
+		$ids = array_values(array_unique(array_map('strtolower', $m[1])));
+		return $ids === [] ? '' : ' ' . implode(' ', $ids) . ' ';
 	}
 
 	/** All tags, used or not (for suggestions). */
@@ -596,6 +726,15 @@ class ItemRepository {
 		$this->hasSealed[$userId] = false;
 	}
 
+	/** Forgets all plain (not end-to-end encrypted) items of a user (encryption was turned on). */
+	public function deletePlain(string $userId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('e2ee', $qb->createNamedParameter(self::PLAIN, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+	}
+
 	public function find(string $userId, string $itemId): ?array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')->from(self::TABLE)
@@ -718,7 +857,7 @@ class ItemRepository {
 		return is_array($data) && is_string($data['emoji'] ?? null) ? $data['emoji'] : '';
 	}
 
-	private function excerpt(string $body): string {
+	public static function excerpt(string $body): string {
 		$body = html_entity_decode($body, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 		$text = preg_replace('/!?\[([^\]]*)\]\([^)]*\)/', '$1', $body) ?? $body;
 		$text = preg_replace('/<[^>]+>|[#*_`>~|-]{1,}/', ' ', $text) ?? $text;

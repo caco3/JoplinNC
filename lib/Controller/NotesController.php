@@ -145,7 +145,9 @@ class NotesController extends Controller {
 		if ($order === 'asc' || $order === 'desc') {
 			$filter['desc'] = $order === 'desc';
 		}
-		return $this->json(['notes' => $this->items->notes($userId, $filter)]);
+		$limit = max(1, min(1000, (int)$this->request->getParam('limit', 1000)));
+		$notes = $this->items->notes($userId, $filter, $limit, $truncated);
+		return $this->json(['notes' => $notes, 'truncated' => $truncated]);
 	}
 
 	#[NoAdminRequired]

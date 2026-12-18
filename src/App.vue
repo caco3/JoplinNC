@@ -112,6 +112,8 @@
 			<template #list>
 				<NoteList v-model:query="query"
 					:notes="notes"
+					:truncated="notesTruncated"
+					:error="notesError"
 					:selected="selectedNoteId"
 					:loading="loadingNotes"
 					:heading="listHeading"
@@ -146,6 +148,7 @@
 			<NoteView v-else
 				ref="noteView"
 				:note="note"
+				:save-changes="saveNoteChanges"
 				:error="noteError"
 				:folder-title="noteFolderTitle"
 				:loading="loadingNote"
@@ -283,6 +286,9 @@ export default {
 			editing: false,
 			busy: false,
 			message: null,
+			/** The server returned only the first 1000 notes of the list. */
+			notesTruncated: false,
+			notesError: '',
 			creatingFolder: false,
 			showMove: false,
 			moveTarget: null,
@@ -378,7 +384,12 @@ export default {
 	async mounted() {
 		const route = parseHash(window.location.hash)
 		this.selection = route.selection
-		await this.loadAll()
+		try {
+			await this.loadAll()
+		} catch (e) {
+			// Shown in the note list instead of an empty "No notes".
+			this.notesError = e.message || t('Nextcloud could not be reached.')
+		}
 		this.loaded = true
 		if (route.noteId) this.openNote(route.noteId, { history: false })
 		this.writeHash(true)
@@ -439,10 +450,18 @@ export default {
 				} else if (!this.query && kind === 'tag') {
 					params.tag = this.selection.id
 				}
-				const notes = (await api.notes(params)).notes
-				if (request === this.notesRequest) this.notes = notes
+				const data = await api.notes(params)
+				if (request === this.notesRequest) {
+					this.notes = data.notes
+					this.notesTruncated = !!data.truncated
+					this.notesError = ''
+				}
 			} catch (e) {
-				if (request === this.notesRequest) this.notes = []
+				if (request === this.notesRequest) {
+					this.notes = []
+					this.notesTruncated = false
+					this.notesError = e.message || t('Nextcloud could not be reached.')
+				}
 			} finally {
 				if (request === this.notesRequest) this.loadingNotes = false
 			}
@@ -522,6 +541,7 @@ export default {
 			this.syncing = true
 			this.clientSyncError = ''
 			this.lastSyncStarted = Date.now()
+			// Changes not shown yet: refreshed between rounds only when a round changed something.
 			let changed = 0
 			try {
 				// The server syncs for at most ~20 s per request; continue until done.
@@ -530,7 +550,10 @@ export default {
 					this.applyState(data)
 					changed += data.result.changed
 					if (data.result.done || data.result.error || data.result.busy) break
-					if (changed) await this.refresh()
+					if (data.result.changed) {
+						await this.refresh()
+						changed = 0
+					}
 				}
 			} catch (e) {
 				this.clientSyncError = e.message || t('Nextcloud could not be reached.')
@@ -545,13 +568,22 @@ export default {
 			this.sync()
 		},
 		async lock() {
-			await api.lock()
-			this.editing = false
-			await this.loadAll()
+			if (!(await this.closeEditor())) return
+			try {
+				await api.lock()
+				await this.loadAll()
+			} catch (e) {
+				this.message = { type: 'error', text: t('Could not lock: {error}', { error: e.message }) }
+			}
 		},
 		async refresh() {
 			if (this.locked) return
-			await Promise.all([this.loadFolders(), this.loadNotes()])
+			try {
+				await Promise.all([this.loadFolders(), this.loadNotes()])
+			} catch (e) {
+				// loadNotes() shows its own errors; a failed folder reload waits for the next refresh.
+				console.warn('JoplinNC: refresh failed', e)
+			}
 			const id = this.selectedNoteId
 			if (id) {
 				try {
@@ -587,8 +619,13 @@ export default {
 			}
 		},
 		async reloadAfterWrite() {
-			const [state] = await Promise.all([api.state(), this.loadFolders(), this.loadNotes()])
-			this.applyState(state)
+			try {
+				const [state] = await Promise.all([api.state(), this.loadFolders(), this.loadNotes()])
+				this.applyState(state)
+			} catch (e) {
+				// The change itself was saved; the lists catch up with the next refresh.
+				console.warn('JoplinNC: reloading after a change failed', e)
+			}
 		},
 		async createNote(isTodo) {
 			const parentId = this.createTarget
@@ -610,6 +647,22 @@ export default {
 			} else if (this.selectedNoteId === id) {
 				this.note = result.note
 			}
+		},
+		/**
+		 * Like updateNote(), for callers that must know the outcome (the draw.io dialog):
+		 * resolves with the saved note, rejects with the error (also for a conflict).
+		 */
+		async saveNoteChanges(changes) {
+			const id = this.note?.id
+			if (!id) throw new Error(t('No note selected'))
+			const result = await api.updateNote(id, changes)
+			if (result.conflictId) {
+				this.onConflict({ conflictId: result.conflictId, note: result.note })
+				throw new Error(t('This note was changed in another Joplin app. Your version was saved as a conflict copy (see "Conflicts").'))
+			}
+			if (this.selectedNoteId === id) this.note = result.note
+			this.reloadAfterWrite()
+			return result.note
 		},
 		openMoveDialog() {
 			this.moveTarget = this.folderOptions.find((o) => o.id === this.note?.parentId) || null

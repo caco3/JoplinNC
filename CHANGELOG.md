@@ -4,6 +4,10 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+- The note list loads much faster with large collections: it shows a stored excerpt instead of loading every note body, and shows at most 1000 notes with a hint to search or pick a notebook for the others.
+- Backlinks ("Linked from") and links are found from a stored list of each note's links, also fast with end-to-end encryption. Existing notes are updated when they are first needed.
+
 ### Added
 - Integration tests: Joplin Server with end-to-end encryption (second account); notes with simple and complex draw.io diagrams, a diagram saved as PNG and one containing a PNG picture; editing a diagram from JoplinNC.
 - Deleting a Nextcloud user deletes the notes, attachments and sync state JoplinNC stored for them.
@@ -14,6 +18,14 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 - Disconnecting, or changing the sync target, while a background sync was running could bring notes back afterwards. Switching to another account on the same server now also starts from scratch.
 - With end-to-end encryption, an attachment uploaded in JoplinNC could not be opened until the next sync, and was kept unencrypted in the attachment cache meanwhile.
 - One user's sync error no longer stops the background sync of the other users.
+- A sync no longer overwrites a note you saved in JoplinNC a moment before with the older version it was still downloading; the note is read again at the end of the sync.
+- Turning on end-to-end encryption in a Joplin app now removes the plain-text copies JoplinNC had stored; everything is read again, encrypted.
+- Moving a large notebook to the trash, or restoring one, keeps the Joplin Server sync lock and finishes even if the browser stops waiting.
+- Saving a diagram opened from the note view now waits for the note to be saved and reports errors in the draw.io editor; a second save no longer starts from the old note.
+- A failed first load shows an error instead of an empty list; failed background refreshes no longer cause errors in the console.
+- Links in the editor preview open in a new tab instead of inside the preview, and the preview keeps its scroll position while typing.
+- Joplin items with Windows line endings in the body are kept unchanged, like in Joplin.
+- WebDAV: a note file whose name has upper-case letters is removed when it is deleted.
 - Attachments other than images, PDF, audio and video are downloaded with their file name again: they were shown in the browser without a name, because Nextcloud's response replaced the header.
 
 ### Security

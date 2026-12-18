@@ -305,6 +305,8 @@ export default {
 		busy: { type: Boolean, default: false },
 		/** Result of the last change: { type: 'error' | 'warning' | 'success', text } */
 		message: { type: Object, default: null },
+		/** Saves changes to the note; resolves when saved, rejects with the error (see App.saveNoteChanges). */
+		saveChanges: { type: Function, required: true },
 		noteLink: { type: String, default: '#' },
 		/** All tags, for suggestions when adding one. */
 		allTags: { type: Array, default: () => [] },
@@ -452,8 +454,10 @@ export default {
 		async saveDiagram(dataUrl) {
 			const resource = await saveDiagram(dataUrl, this.diagram.title)
 			const body = replaceDiagram(this.note.body, this.diagram.id, resource.id)
+			// Resolves once the note is saved (and this.note updated), so draw.io only reports
+			// "saved" then, and a second save starts from the saved note; rejects with the error.
+			await this.saveChanges({ body, baseUpdatedTime: this.note.baseUpdatedTime })
 			this.diagram.id = resource.id
-			this.$emit('update', { body, baseUpdatedTime: this.note.baseUpdatedTime })
 		},
 		onFrameLoad() {
 			const doc = this.$refs.frame?.contentDocument

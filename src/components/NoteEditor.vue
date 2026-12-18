@@ -74,6 +74,7 @@
 				<NcLoadingIcon v-if="!editor" class="note-editor__loading" />
 			</div>
 			<iframe v-if="layout !== 'editor'"
+				ref="preview"
 				class="note-editor__preview"
 				sandbox="allow-same-origin"
 				:srcdoc="previewHtml"
@@ -134,6 +135,7 @@ export default {
 			saving: null,
 			layout: window.innerWidth > 1300 ? 'split' : 'editor',
 			previewHtml: '',
+			previewScroll: 0,
 			previewTimer: null,
 			uploading: 0,
 			/** Attachments uploaded in this session, so the preview can show them before the next save. */
@@ -328,13 +330,27 @@ export default {
 		},
 		onPreviewLoad(event) {
 			const doc = event.target.contentDocument
-			if (!doc || !this.drawioEnabled) return
-			markDiagrams(doc, t('Click to edit the diagram'))
+			if (!doc) return
+			// The preview is re-rendered while typing: keep the reader's place.
+			if (this.previewScroll) event.target.contentWindow?.scrollTo(0, this.previewScroll)
+			if (this.drawioEnabled) markDiagrams(doc, t('Click to edit the diagram'))
 			doc.addEventListener('click', (e) => {
-				const id = clickedDiagramId(e.target)
-				if (!id) return
+				const id = this.drawioEnabled ? clickedDiagramId(e.target) : null
+				if (id) {
+					e.preventDefault()
+					this.openDiagram(id)
+					return
+				}
+				// Links must not navigate the preview frame itself.
+				const link = e.target.closest?.('a[href]')
+				if (!link) return
 				e.preventDefault()
-				this.openDiagram(id)
+				const href = link.getAttribute('href') || ''
+				if (href.startsWith('#')) {
+					doc.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView()
+				} else if (/^(https?|mailto):/i.test(href)) {
+					window.open(href, '_blank', 'noopener,noreferrer')
+				}
 			})
 		},
 		async done() {
@@ -354,6 +370,7 @@ export default {
 			this.previewTimer = setTimeout(async () => {
 				const { nextcloudTheme, renderNote } = await import('../renderer.js')
 				const resources = { ...(this.note.resources || {}), ...this.newResources }
+				this.previewScroll = this.$refs.preview?.contentWindow?.scrollY || 0
 				this.previewHtml = await renderNote({ ...this.note, title: this.title, body: this.body, resources }, nextcloudTheme())
 			}, now ? 0 : PREVIEW_DELAY_MS)
 		},

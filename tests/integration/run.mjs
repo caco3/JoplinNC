@@ -295,6 +295,17 @@ async function run(target) {
 	const linker = await nc.post('/api/notes', { parentId: top.id, title: 'Links to created', body: `See [the note](:/${newId})` })
 	const backlinks = (await nc.get('/api/notes/' + newId)).note?.backlinks || []
 	check('backlink shown', backlinks.some((b) => b.id === linker.note?.id), JSON.stringify(backlinks))
+	const unlinked = await nc.put('/api/notes/' + linker.note?.id, { baseUpdatedTime: linker.note?.baseUpdatedTime, body: 'No link any more' })
+	const backlinksAfter = (await nc.get('/api/notes/' + newId)).note?.backlinks || []
+	check('backlink gone when the link is removed', unlinked.note && !backlinksAfter.some((b) => b.id === linker.note?.id), JSON.stringify(backlinksAfter))
+
+	// Note list: limit with "truncated", excerpts instead of bodies, title order
+	const limited = await nc.get('/api/notes?limit=2&sort=title')
+	const allByTitle = (await nc.get('/api/notes?sort=title')).notes || []
+	check('note list: limit and truncated flag', limited.notes?.length === 2 && limited.truncated === true && allByTitle.length > 2, JSON.stringify(limited).slice(0, 200))
+	check('note list: first notes of the title order', limited.notes?.map((n) => n.id).join() === allByTitle.slice(0, 2).map((n) => n.id).join())
+	check('note list: excerpts, no bodies', allByTitle.every((n) => n.body === undefined) && allByTitle.some((n) => (n.excerpt || '') !== ''))
+	check('note list: not truncated without limit', (await nc.get('/api/notes')).truncated === false)
 
 	// History: save the current version, then read it back
 	const before = (await nc.get('/api/notes/' + newId)).note

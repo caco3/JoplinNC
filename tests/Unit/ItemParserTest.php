@@ -79,9 +79,22 @@ class ItemParserTest extends TestCase {
 		$this->assertSame("First line\nSecond line", $resource['ocr_text']);
 	}
 
-	public function testWindowsLineEndings(): void {
+	/** Properties of a file with \r\n line endings are read as usual (they are trimmed, like in Joplin). */
+	public function testWindowsLineEndingsInProperties(): void {
 		$raw = (string)file_get_contents(__DIR__ . '/../fixtures/items/note-no-body.md');
-		$this->assertSame($this->parser->parse($raw), $this->parser->parse(str_replace("\n", "\r\n", $raw)));
+		$lf = $this->parser->parse($raw);
+		$crlf = $this->parser->parse(str_replace("\n", "\r\n", $raw));
+		unset($lf['title'], $lf['body'], $crlf['title'], $crlf['body']);
+		$this->assertSame($lf, $crlf);
+	}
+
+	/** Like BaseItem.unserialize(): a body keeps its \r\n, so an edit does not rewrite its line endings. */
+	public function testWindowsLineEndingsInBodyAreKept(): void {
+		$raw = "Title\n\nLine one\r\nLine two\r\n\nid: a0000000000000000000000000000001\nparent_id: \ntype_: 1";
+		$item = $this->parser->parse($raw);
+		$this->assertSame("Line one\r\nLine two\r", $item['body']);
+		$this->assertSame('Title', $item['title']);
+		$this->assertSame($raw, (new \OCA\JoplinNC\Service\ItemSerializer())->serialize($item));
 	}
 
 	public function testRejectsMalformedItems(): void {

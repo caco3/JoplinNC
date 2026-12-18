@@ -32,6 +32,9 @@ class SyncService {
 	 */
 	public const EPOCH = 'sync_epoch';
 
+	/** @var array<string, true> items to read again at the end of this sync (see applyItem()) */
+	private array $deferred = [];
+
 	public function __construct(
 		private ClientFactory $clients,
 		private ItemRepository $items,
@@ -66,11 +69,13 @@ class SyncService {
 			$client = $this->clients->forUser($userId);
 			$this->rescanIfOutdated($userId);
 			$this->e2ee->rememberInfo($userId, $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getInfo()));
+			$this->deferred = [];
 			if ($client instanceof WebDavClient) {
 				[$done, $changed] = $this->syncWebDav($userId, $client, $generation, $started, $maxSeconds);
 			} else {
 				[$done, $changed] = $this->syncJoplinServer($userId, $client, $generation, $started, $maxSeconds);
 			}
+			$changed += $this->rereadDeferred($userId, $client, $generation);
 			// Items received before the user unlocked (e.g. by the background job).
 			$this->ensureCurrent($userId, $generation);
 			$this->e2ee->processPending($userId, $maxSeconds);
@@ -140,8 +145,9 @@ class SyncService {
 		// Files that are gone were deleted by another client.
 		foreach (array_keys($known) as $name) {
 			if (!isset($listing[$name])) {
-				if (preg_match('/^([a-f0-9]{32})\.md$/', $name, $m)) {
-					$this->forget($userId, $m[1]);
+				// Case-insensitive like the change check below (ids are stored in lower case).
+				if (preg_match('/^([a-f0-9]{32})\.md$/i', $name, $m)) {
+					$this->forget($userId, strtolower($m[1]));
 					$changed++;
 				}
 				unset($known[$name]);
@@ -250,8 +256,12 @@ class SyncService {
 		return $changed;
 	}
 
-	/** Parses an item and stores it; false if it was skipped. */
-	private function applyItem(string $userId, string $id, string $content): bool {
+	/**
+	 * Parses an item and stores it; false if it was skipped.
+	 * Without $force, an item older than the stored one is not stored but read again at the end
+	 * (rereadDeferred()): the user's change was saved while this sync was downloading.
+	 */
+	private function applyItem(string $userId, string $id, string $content, bool $force = false): bool {
 		try {
 			$item = $this->parser->parse($content);
 		} catch (\InvalidArgumentException $e) {
@@ -260,6 +270,11 @@ class SyncService {
 		}
 		if (!in_array($item['type_'], ItemParser::STORED_TYPES, true)) {
 			return false; // master keys, …
+		}
+		$stored = $force ? null : $this->items->updatedTime($userId, $id);
+		if ($stored !== null && $stored > (int)($item['updated_time'] ?? 0)) {
+			$this->deferred[$id] = true;
+			return false;
 		}
 		if ($item['type_'] === ItemParser::TYPE_RESOURCE) {
 			$this->resourceCache->invalidate($userId, $id);
@@ -270,6 +285,26 @@ class SyncService {
 		}
 		$this->items->upsert($userId, $item);
 		return true;
+	}
+
+	/**
+	 * Items skipped because the stored copy was newer: what the sync target holds now is
+	 * authoritative (normally the user's change, which was uploaded before it was stored).
+	 */
+	private function rereadDeferred(string $userId, SyncTarget $client, string $generation): int {
+		$changed = 0;
+		foreach (array_keys($this->deferred) as $id) {
+			$content = $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getItemContent($id . '.md'));
+			$this->ensureCurrent($userId, $generation);
+			if ($content === null) {
+				$this->forget($userId, $id);
+				$changed++;
+			} elseif ($this->applyItem($userId, $id, $content, true)) {
+				$changed++;
+			}
+		}
+		$this->deferred = [];
+		return $changed;
 	}
 
 	private function forget(string $userId, string $id): void {

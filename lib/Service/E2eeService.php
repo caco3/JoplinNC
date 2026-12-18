@@ -38,6 +38,7 @@ class E2eeService {
 		private IUserConfig $userConfig,
 		private TargetState $targetState,
 		private LoggerInterface $logger,
+		private ResourceCache $resourceCache,
 	) {
 	}
 
@@ -52,14 +53,33 @@ class E2eeService {
 				'content' => (string)($k['content'] ?? ''),
 			], is_array($info['masterKeys'] ?? null) ? $info['masterKeys'] : [])),
 		], JSON_UNESCAPED_SLASHES);
-		if ($value !== $this->userConfig->getValueString($userId, Application::APP_ID, self::INFO_KEY, '', true)) {
-			$this->userConfig->setValueString($userId, Application::APP_ID, self::INFO_KEY, (string)$value, true);
+		$previous = $this->userConfig->getValueString($userId, Application::APP_ID, self::INFO_KEY, '', true);
+		if ($value === $previous) {
+			return;
+		}
+		$this->userConfig->setValueString($userId, Application::APP_ID, self::INFO_KEY, (string)$value, true);
+		if ($previous !== '' && !$this->info($userId, $previous)['enabled'] && !empty($info['e2ee']['value'])) {
+			$this->forgetPlainText($userId);
 		}
 	}
 
+	/**
+	 * Encryption was turned on in a Joplin app: the plain-text copies stored so far must not stay
+	 * until Joplin happens to upload each item again. Everything is read again, encrypted.
+	 */
+	private function forgetPlainText(string $userId): void {
+		$this->logger->info('JoplinNC: end-to-end encryption was turned on for ' . $userId . ': reading all items again');
+		// A sync running now must not save its cursor over the reset (SyncService::EPOCH).
+		$this->userConfig->setValueString($userId, Application::APP_ID, SyncService::EPOCH, bin2hex(random_bytes(8)), true);
+		$this->items->deletePlain($userId);
+		$this->resourceCache->clearUser($userId);
+		$this->userConfig->setValueString($userId, Application::APP_ID, 'cursor', '', true);
+		$this->targetState->clear($userId);
+	}
+
 	/** @return array{enabled: bool, active: string, masterKeys: list<array{id: string, encryption_method: int, content: string}>} */
-	public function info(string $userId): array {
-		$info = json_decode($this->userConfig->getValueString($userId, Application::APP_ID, self::INFO_KEY, '', true), true);
+	public function info(string $userId, ?string $json = null): array {
+		$info = json_decode($json ?? $this->userConfig->getValueString($userId, Application::APP_ID, self::INFO_KEY, '', true), true);
 		return [
 			'enabled' => !empty($info['enabled']),
 			'active' => (string)($info['active'] ?? ''),

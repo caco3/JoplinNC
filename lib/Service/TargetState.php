@@ -36,7 +36,8 @@ class TargetState {
 		} catch (NotFoundException) {
 			$folder = $this->appData->newFolder('state');
 		}
-		$json = json_encode($state, JSON_THROW_ON_ERROR);
+		// ETags come from the server: an odd byte in one must not break the sync for good.
+		$json = json_encode($state, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
 		try {
 			$folder->getFile($this->fileName($userId))->putContent($json);
 		} catch (NotFoundException) {

@@ -76,7 +76,8 @@ export default {
 			const seq = ++this.seq
 			this.loading = true
 			try {
-				const params = { sort: 'updated' }
+				// One more than shown: the note being edited may be among them.
+				const params = { sort: 'updated', limit: MAX_RESULTS + 1 }
 				if (this.query.trim()) params.q = this.query.trim()
 				const notes = (await api.notes(params)).notes || []
 				if (seq !== this.seq) return

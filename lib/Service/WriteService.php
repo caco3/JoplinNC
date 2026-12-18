@@ -31,6 +31,10 @@ class WriteService {
 	private array $encrypted = [];
 	/** Lock client type "desktop": JoplinNC behaves like a desktop client. */
 	private const LOCK_CLIENT_TYPE = 1;
+	/** Joplin Server drops a lock after 3 minutes; renew it well before (see keepLock()). */
+	private const LOCK_REFRESH_SECONDS = 60;
+	/** @var array<string, float> user id => when the sync lock was last acquired */
+	private array $lockedAt = [];
 
 	public function __construct(
 		private ClientFactory $clients,
@@ -333,6 +337,8 @@ class WriteService {
 	/** Moves a notebook with all its notes and notebooks to the trash (Folder.batchDelete toTrash). */
 	public function trashFolder(string $userId, string $folderId): void {
 		$this->requireFolder($userId, $folderId);
+		// Finish even if the browser gives up waiting: half a notebook in the trash is worse.
+		ignore_user_abort(true);
 		$this->withLock($userId, function (SyncTarget $c) use ($userId, $folderId) {
 			$now = $this->now();
 			$walk = function (string $id) use (&$walk, $userId, $c, $now) {
@@ -341,6 +347,7 @@ class WriteService {
 						$walk($child['id']);
 					}
 					if ($child['deletedTime'] === 0) {
+						$this->keepLock($userId, $c);
 						$this->setDeleted($userId, $c, $child['id'], $now);
 					}
 				}
@@ -353,11 +360,13 @@ class WriteService {
 	/** Restores a notebook and everything in it that is in the trash, plus the notebooks above it. */
 	public function restoreFolder(string $userId, string $folderId): void {
 		$this->requireId($folderId);
+		ignore_user_abort(true);
 		$this->withLock($userId, function (SyncTarget $c) use ($userId, $folderId) {
 			$this->restoreParents($userId, $c, $folderId, true);
 			$walk = function (string $id) use (&$walk, $userId, $c) {
 				foreach ($this->items->children($userId, $id) as $child) {
 					if ($child['deletedTime'] > 0) {
+						$this->keepLock($userId, $c);
 						$this->setDeleted($userId, $c, $child['id'], 0);
 					}
 					if ($child['type'] === ItemParser::TYPE_FOLDER) {
@@ -466,15 +475,32 @@ class WriteService {
 			}
 			throw $e;
 		}
+		$this->lockedAt[$userId] = microtime(true);
 		try {
 			return $fn($client);
 		} finally {
+			unset($this->lockedAt[$userId]);
 			try {
 				$client->releaseLock(self::LOCK_SYNC, self::LOCK_CLIENT_TYPE, $clientId);
 			} catch (\Throwable) {
 				// The lock expires on its own after 3 minutes.
 			}
 		}
+	}
+
+	/**
+	 * For changes of many items under one lock (a notebook with hundreds of notes): renews the
+	 * lock (Joplin Server refreshes a lock its own client acquires again) and the PHP time limit.
+	 */
+	private function keepLock(string $userId, SyncTarget $client): void {
+		if (function_exists('set_time_limit')) {
+			@set_time_limit(120);
+		}
+		if (microtime(true) - ($this->lockedAt[$userId] ?? 0) < self::LOCK_REFRESH_SECONDS) {
+			return;
+		}
+		$this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->acquireLock(self::LOCK_SYNC, self::LOCK_CLIENT_TYPE, $this->clientId($userId)));
+		$this->lockedAt[$userId] = microtime(true);
 	}
 
 	private function requireWritableTarget(string $userId, SyncTarget $client): void {
