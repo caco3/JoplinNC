@@ -173,6 +173,9 @@ async function run(target) {
 	const nc = new Nextcloud()
 
 	// Connect and sync
+	const withUserinfo = await nc.post('/api/connection', { ...cfg, serverUrl: cfg.serverUrl.replace('://', '://someone:secret@') })
+	const withQuery = await nc.post('/api/connection', { ...cfg, serverUrl: cfg.serverUrl + '?x=1' })
+	check('URLs with credentials or a query are rejected', withUserinfo.httpStatus === 400 && withQuery.httpStatus === 400, `${withUserinfo.httpStatus} ${withQuery.httpStatus}`)
 	const conn = await nc.post('/api/connection', cfg)
 	check('connect (connection test passes)', conn.ok, JSON.stringify(conn))
 	let sync = await nc.syncAll()
@@ -211,8 +214,15 @@ async function run(target) {
 	check('attachments listed', res.length === 2, res.map((r) => r.title).join(', '))
 	for (const r of res) {
 		const file = r.title === 'mountains.png' ? 'mountains.png' : 'notes.csv'
-		const body = Buffer.from(await (await nc.request('GET', '/api/resources/' + r.id, undefined, { raw: true })).arrayBuffer())
+		const response = await nc.request('GET', '/api/resources/' + r.id, undefined, { raw: true })
+		const body = Buffer.from(await response.arrayBuffer())
 		check(`attachment ${file} served unchanged`, sha256(body) === sha256(readFileSync(join(ATTACHMENTS, file))), `${body.length} bytes`)
+		// Images inline with their type; a CSV as a download that no page can load as script.
+		const type = response.headers.get('content-type') || ''
+		const disposition = response.headers.get('content-disposition') || ''
+		check(`attachment ${file} served with a safe type`, file === 'mountains.png'
+			? type.startsWith('image/png') && disposition.startsWith('inline')
+			: type.startsWith('application/octet-stream') && disposition.startsWith('attachment'), `${type}; ${disposition}`)
 	}
 	// draw.io diagrams (Joplin draw.io plugin format)
 	const diagramIds = (body) => [...(body || '').matchAll(/!\[drawio\]\(:\/([0-9a-f]{32})\)/g)].map((m) => m[1])
@@ -257,10 +267,15 @@ async function run(target) {
 	const trashed = (await nc.notes('?view=trash')).find((n) => n.title === 'To be trashed')
 	check('delete a note permanently', (await nc.del('/api/notes/' + trashed.id)).httpStatus === 200)
 	const form = new FormData()
-	form.append('file', new Blob(['Attachment from JoplinNC äöü\n' + 'y'.repeat(150000)], { type: 'text/plain' }), 'fromnc.txt')
+	const attText = 'Attachment from JoplinNC äöü\n' + 'y'.repeat(150000)
+	form.append('file', new Blob([attText], { type: 'text/plain' }), 'fromnc.txt')
 	const att = await nc.post('/api/resources', form)
 	const attId = att.resource?.id || att.id
 	check('upload attachment', attId, JSON.stringify(att).slice(0, 200))
+	// Right after the upload, before any sync (with E2EE this used to fail: the cache held plain text).
+	const attBack = await nc.request('GET', '/api/resources/' + attId, undefined, { raw: true })
+	const attBody = Buffer.from(await attBack.arrayBuffer())
+	check('uploaded attachment served unchanged at once', attBack.status === 200 && sha256(attBody) === sha256(Buffer.from(attText)), `${attBack.status}, ${attBody.length} bytes`)
 	const createdNote = (await nc.get('/api/notes/' + newId)).note
 	const linked = await nc.put('/api/notes/' + newId, { baseUpdatedTime: createdNote.baseUpdatedTime, body: createdNote.body + `\n\n[fromnc.txt](:/${attId})` })
 	check('link attachment in note', linked.note?.body.includes(attId))

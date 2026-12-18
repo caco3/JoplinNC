@@ -175,6 +175,9 @@ class JoplinServerClient implements SyncTarget {
 			'headers' => $headers,
 			'timeout' => self::TIMEOUT,
 			'http_errors' => false,
+			// Guzzle drops Authorization on a redirect to another host, but not X-API-AUTH; and a
+			// 307 would send the login (with the password) along.
+			'allow_redirects' => false,
 		];
 		if ($body !== null) {
 			$options['body'] = json_encode($body, JSON_THROW_ON_ERROR);
@@ -208,6 +211,9 @@ class JoplinServerClient implements SyncTarget {
 		$status = $response->getStatusCode();
 		if ($status >= 200 && $status < 300) {
 			return;
+		}
+		if ($status >= 300 && $status < 400) {
+			throw new JoplinServerException('Joplin Server redirects to ' . WebDavClient::redirectTarget($response) . ': please enter that address.', $status);
 		}
 		$message = 'Joplin Server answered with HTTP ' . $status;
 		$code = '';

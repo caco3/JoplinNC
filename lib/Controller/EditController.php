@@ -9,7 +9,6 @@ namespace OCA\JoplinNC\Controller;
 use OCA\JoplinNC\AppInfo\Application;
 use OCA\JoplinNC\Db\ItemRepository;
 use OCA\JoplinNC\Service\JoplinServerException;
-use OCA\JoplinNC\Service\ResourceCache;
 use OCA\JoplinNC\Service\WriteException;
 use OCA\JoplinNC\Service\WriteService;
 use OCP\AppFramework\Controller;
@@ -33,7 +32,6 @@ class EditController extends Controller {
 		private WriteService $writer,
 		private ItemRepository $items,
 		private LoggerInterface $logger,
-		private ResourceCache $resourceCache,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -121,9 +119,9 @@ class EditController extends Controller {
 		$content = (string)file_get_contents((string)$file['tmp_name']);
 		return $this->run(function (string $uid) use ($file, $content) {
 			$title = trim((string)$this->request->getParam('title', ''));
-			$resource = $this->writer->uploadResource($uid, (string)$file['name'], (string)($file['type'] ?? ''), $content, $title);
-			$this->resourceCache->put($uid, $resource['id'], $content);
-			return ['resource' => $resource];
+			// Not cached here: the cache holds blobs as stored on the sync target (encrypted with
+			// E2EE), so the first view fetches it once.
+			return ['resource' => $this->writer->uploadResource($uid, (string)$file['name'], (string)($file['type'] ?? ''), $content, $title)];
 		});
 	}
 

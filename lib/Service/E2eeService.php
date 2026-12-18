@@ -130,6 +130,8 @@ class E2eeService {
 		// encrypted items again.
 		$sealedWith = $this->userConfig->getValueString($userId, Application::APP_ID, self::DATA_KEY_ID, '', true);
 		if ($sealedWith !== '' && $sealedWith !== $active) {
+			// A sync running now would save its cursor over the reset below (SyncService::EPOCH).
+			$this->userConfig->setValueString($userId, Application::APP_ID, SyncService::EPOCH, bin2hex(random_bytes(8)), true);
 			$this->items->deleteEncrypted($userId);
 			$this->userConfig->setValueString($userId, Application::APP_ID, 'cursor', '', true);
 			$this->targetState->clear($userId);

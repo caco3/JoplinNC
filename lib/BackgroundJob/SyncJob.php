@@ -37,7 +37,13 @@ class SyncJob extends TimedJob {
 			if (!is_string($url) || $url === '') {
 				continue;
 			}
-			$result = $this->sync->sync((string)$userId, 240);
+			try {
+				$result = $this->sync->sync((string)$userId, 240);
+			} catch (\Throwable $e) {
+				// One user's broken data or a database hiccup must not stop the sync of the others.
+				$this->logger->error('JoplinNC: sync for ' . $userId . ' failed', ['exception' => $e]);
+				continue;
+			}
 			if ($result['error'] !== '') {
 				$this->logger->info('JoplinNC: sync for ' . $userId . ' failed: ' . $result['error']);
 			}

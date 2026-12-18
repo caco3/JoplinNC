@@ -132,6 +132,21 @@ class JoplinCryptoTest extends TestCase {
 		$this->assertSame(str_repeat('ab', 256), $this->crypto->decryptMasterKey(['encryption_method' => JoplinCrypto::SJCL4, 'content' => $v['SJCL4mk']], self::PASSWORD));
 	}
 
+	/** The iteration count comes from synced data: a huge one is rejected before PBKDF2 runs. */
+	public function testHugeSjclIterationCountIsRejected(): void {
+		$v = json_decode((string)file_get_contents(self::DIR . 'sjcl-vectors.json'), true);
+		$data = json_decode($v['SJCL4mk'], true);
+		$data['iter'] = 2_000_000_000;
+		$started = microtime(true);
+		try {
+			$this->crypto->decryptMasterKey(['encryption_method' => JoplinCrypto::SJCL4, 'content' => json_encode($data)], self::PASSWORD);
+			$this->fail('no exception');
+		} catch (JoplinCryptoException) {
+			// Reported like a wrong password; what matters is that PBKDF2 did not run.
+			$this->assertLessThan(1, microtime(true) - $started);
+		}
+	}
+
 	/** JoplinNC's encrypted items have exactly the layout of Joplin's (serializeForSync). */
 	public function testEncryptedItemLayoutMatchesJoplin(): void {
 		$serializer = new ItemSerializer();

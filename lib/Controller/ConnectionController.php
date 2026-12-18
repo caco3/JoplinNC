@@ -64,7 +64,9 @@ class ConnectionController extends Controller {
 		$userId = $this->userId();
 		$webdav = $target === SyncTarget::KIND_WEBDAV;
 		$serverUrl = trim($serverUrl);
-		if (!preg_match('#^https?://[^\s/]+#i', $serverUrl)) {
+		// No user:password@, query or fragment: the app appends its own paths to this URL.
+		$parts = parse_url($serverUrl);
+		if (!preg_match('#^https?://[^\s/@?\#]+(/[^\s?\#]*)?$#i', $serverUrl) || !is_array($parts) || isset($parts['user'])) {
 			return new JSONResponse(['error' => $webdav
 				? 'Please enter the WebDAV URL of your Joplin sync folder, e.g. https://cloud.example.com/remote.php/dav/files/alice/Joplin'
 				: 'Please enter the Joplin Server URL, e.g. https://joplin.example.com'], Http::STATUS_BAD_REQUEST);
@@ -72,8 +74,10 @@ class ConnectionController extends Controller {
 		if (trim($email) === '') {
 			return new JSONResponse(['error' => $webdav ? 'Please enter your WebDAV user name.' : 'Please enter your Joplin Server e-mail address.'], Http::STATUS_BAD_REQUEST);
 		}
+		// Another account on the same server is another sync target too (its own notes and cursor).
 		$sameTarget = $this->credentials->getKind($userId) === ($webdav ? SyncTarget::KIND_WEBDAV : SyncTarget::KIND_JOPLIN_SERVER)
-			&& $this->credentials->getServerUrl($userId) === rtrim($serverUrl, '/');
+			&& $this->credentials->getServerUrl($userId) === rtrim($serverUrl, '/')
+			&& $this->credentials->getEmail($userId) === trim($email);
 		if ($password === '' && (!$sameTarget || $this->credentials->getPassword($userId) === '')) {
 			return new JSONResponse(['error' => 'Please enter the password.'], Http::STATUS_BAD_REQUEST);
 		}

@@ -201,13 +201,14 @@ export default {
 			this.saveTimer = setTimeout(() => this.save(), SAVE_DELAY_MS)
 			this.updatePreview()
 		},
-		/** Saves the current text; waits for a save already running and saves again if needed. */
+		/**
+		 * Saves the current text; waits for a save already running and saves again if needed.
+		 * Several callers (autosave timer, Done, switching notes) can wait at once: the loop makes
+		 * each one wait for whichever save started last, so none returns while one is still running.
+		 */
 		async save() {
 			clearTimeout(this.saveTimer)
-			if (this.saving) {
-				await this.saving
-				if (!this.dirty) return
-			}
+			while (this.saving) await this.saving
 			if (!this.dirty) return
 			this.saving = this.doSave()
 			try {
@@ -337,8 +338,15 @@ export default {
 			})
 		},
 		async done() {
+			if (await this.flush()) this.$emit('done')
+		},
+		/**
+		 * Saves pending changes before the editor is closed. False if they could not be saved:
+		 * the editor must then stay open (it shows the error), or the text would be lost.
+		 */
+		async flush() {
 			await this.save()
-			if (!this.dirty) this.$emit('done')
+			return !this.dirty
 		},
 		updatePreview(now = false) {
 			if (this.layout === 'editor') return

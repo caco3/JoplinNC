@@ -13,6 +13,7 @@
 			</template>
 		</NcEmptyContent>
 		<NoteEditor v-else-if="editing"
+			ref="editor"
 			:key="note.id"
 			:note="note"
 			@saved="$emit('saved', $event)"
@@ -368,8 +369,12 @@ export default {
 			handler(note, old) {
 				if (note?.id !== old?.id) this.showAttachments = false
 				this.dueDraft = note?.todoDue ? new Date(note.todoDue) : null
-				this.render(note)
+				// While editing, the editor renders its own preview; the view is rendered on leaving it.
+				if (!this.editing) this.render(note)
 			},
+		},
+		editing(editing) {
+			if (!editing) this.render(this.note)
 		},
 		highlight() {
 			this.applyHighlight()

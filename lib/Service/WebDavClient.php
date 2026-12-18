@@ -189,6 +189,8 @@ class WebDavClient implements SyncTarget {
 			'headers' => $headers,
 			'timeout' => self::TIMEOUT,
 			'http_errors' => false,
+			// A redirect to another host would take the password along (and a 307 the request body).
+			'allow_redirects' => false,
 		];
 	}
 
@@ -214,9 +216,19 @@ class WebDavClient implements SyncTarget {
 			403 => 'The WebDAV server refused access to the sync folder.',
 			404 => 'The sync folder was not found on the WebDAV server. Is the URL correct?',
 			507 => 'The WebDAV server is out of space.',
+			301, 302, 303, 307, 308 => 'The WebDAV server redirects to ' . self::redirectTarget($response) . ': please enter that address.',
 			default => 'The WebDAV server answered with HTTP ' . $status . '.',
 		};
 		throw new JoplinServerException($message, $status);
+	}
+
+	/** Scheme, host and path of a redirect (no query or credentials), for the error message. */
+	public static function redirectTarget(IResponse $response): string {
+		$parts = parse_url((string)$response->getHeader('Location'));
+		if (!is_array($parts) || !isset($parts['host'])) {
+			return 'another address';
+		}
+		return ($parts['scheme'] ?? 'https') . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '') . ($parts['path'] ?? '');
 	}
 
 	private function body(IResponse $response): string {

@@ -6,6 +6,21 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ### Added
 - Integration tests: Joplin Server with end-to-end encryption (second account); notes with simple and complex draw.io diagrams, a diagram saved as PNG and one containing a PNG picture; editing a diagram from JoplinNC.
+- Deleting a Nextcloud user deletes the notes, attachments and sync state JoplinNC stored for them.
+
+### Fixed
+- Switching to another note while the editor was still saving could lose the change without a message, or turn your own text into a conflict copy. The editor now finishes saving first, and stays open with the error if saving failed.
+- A note could switch to another one when a slow background refresh answered late.
+- Disconnecting, or changing the sync target, while a background sync was running could bring notes back afterwards. Switching to another account on the same server now also starts from scratch.
+- With end-to-end encryption, an attachment uploaded in JoplinNC could not be opened until the next sync, and was kept unencrypted in the attachment cache meanwhile.
+- One user's sync error no longer stops the background sync of the other users.
+- Attachments other than images, PDF, audio and video are downloaded with their file name again: they were shown in the browser without a name, because Nextcloud's response replaced the header.
+
+### Security
+- Requests to Joplin Server and WebDAV no longer follow redirects (the session id or password could be sent to the redirect target); the error names the address to enter instead.
+- Server URLs with a user name, password, query or fragment are rejected.
+- Attachments that are not images, audio, video or PDF are sent as `application/octet-stream`; only exact image, audio, video and PDF types are shown inline.
+- A crafted encrypted item with a huge key derivation iteration count is rejected instead of keeping the server busy.
 
 ## 0.9.0 – 2026-12-17
 

@@ -33,7 +33,7 @@ All test data is invented. Never add real notes.
 - decrypt notebook and tag; note of two blocks with an emoji on the block boundary
 - attachment of two blocks (checked by SHA-256); missing master key
 - encrypt round trip and format; tampered data is rejected
-- older SJCL methods (1a, 1b, 3) and an SJCL4 master key
+- older SJCL methods (1a, 1b, 3) and an SJCL4 master key; a huge SJCL iteration count is rejected at once
 - encrypted item layout is byte-identical to Joplin's
 - database seal (encryption at rest)
 
@@ -81,11 +81,11 @@ The same scenario runs against three sync targets:
 Checks in each scenario:
 
 1. **Setup**: app enabled, installed version matches `info.xml`, sync target seeded (for `joplinserver-e2ee` also the second account is created)
-2. **Connect and sync**: connection test passes; first sync completes without error
+2. **Connect and sync**: URLs with credentials or a query are rejected; connection test passes; first sync completes without error
 3. **E2EE only**: encrypted target detected and notes locked; no notes listed while locked; wrong master password rejected (403); unlock decrypts everything
-4. **Seeded data in JoplinNC**: notebook hierarchy; all seeded notes; note in the trash; Markdown content (umlauts, emoji, table, checklist); tag; to-do with due date; completed to-do; long note; note in sub-notebook; both attachments served unchanged (SHA-256); full-text search
+4. **Seeded data in JoplinNC**: notebook hierarchy; all seeded notes; note in the trash; Markdown content (umlauts, emoji, table, checklist); tag; to-do with due date; completed to-do; long note; note in sub-notebook; both attachments served unchanged (SHA-256), the image inline with its type and the CSV as an `application/octet-stream` download; full-text search
 5. **draw.io diagrams**: links in plugin format; every diagram served unchanged with the right type (SVG, PNG); the embedded diagram is kept (SVG `content` attribute, PNG text chunk); the embedded PNG picture and both pages of the complex diagram are there
-6. **Changes in JoplinNC**: create note; edit title and body; complete a to-do; add a tag; create a notebook; move a note; move a note to the trash; delete a note permanently; upload an attachment and link it; edit a diagram like the draw.io editor (new attachment titled `drawio-{"sketch":false}`, link replaced); backlink shown; save a version and rebuild it from the note history
+6. **Changes in JoplinNC**: create note; edit title and body; complete a to-do; add a tag; create a notebook; move a note; move a note to the trash; delete a note permanently; upload an attachment (served unchanged right away, also with E2EE) and link it; edit a diagram like the draw.io editor (new attachment titled `drawio-{"sketch":false}`, link replaced); backlink shown; save a version and rebuild it from the note history
 7. **Changes arrive in Joplin** (terminal app syncs and reads them): created note; edited title and body; completed to-do; moved note; tag; trashed note; permanently deleted note gone; new notebook; attachment downloaded and readable; edited diagram linked and downloaded unchanged
 8. **Changes in Joplin arrive in JoplinNC**: changed note; new note; deleted note gone
 9. **Conflict**: editing an outdated note keeps the own text as a conflict copy; copy in the Conflicts view; the other version stays in the note; Joplin sees the copy as a conflict

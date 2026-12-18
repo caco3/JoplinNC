@@ -26,6 +26,11 @@ class SyncService {
 	private const LOCK_PREFIX = 'joplinnc/sync/';
 	/** Raise to read all items again once after an update (see rescanIfOutdated()). */
 	private const SCAN_VERSION = 2;
+	/**
+	 * Changed by reset() and by E2EE re-keying. A sync that is running at that moment (the
+	 * background job can run for minutes) notices it before its next write and stops.
+	 */
+	public const EPOCH = 'sync_epoch';
 
 	public function __construct(
 		private ClientFactory $clients,
@@ -37,6 +42,7 @@ class SyncService {
 		private LoggerInterface $logger,
 		private TargetState $targetState,
 		private E2eeService $e2ee,
+		private CredentialStore $credentials,
 	) {
 	}
 
@@ -55,17 +61,20 @@ class SyncService {
 		$started = microtime(true);
 		$changed = 0;
 		$done = false;
+		$generation = $this->generation($userId);
 		try {
 			$client = $this->clients->forUser($userId);
 			$this->rescanIfOutdated($userId);
 			$this->e2ee->rememberInfo($userId, $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getInfo()));
 			if ($client instanceof WebDavClient) {
-				[$done, $changed] = $this->syncWebDav($userId, $client, $started, $maxSeconds);
+				[$done, $changed] = $this->syncWebDav($userId, $client, $generation, $started, $maxSeconds);
 			} else {
-				[$done, $changed] = $this->syncJoplinServer($userId, $client, $started, $maxSeconds);
+				[$done, $changed] = $this->syncJoplinServer($userId, $client, $generation, $started, $maxSeconds);
 			}
 			// Items received before the user unlocked (e.g. by the background job).
+			$this->ensureCurrent($userId, $generation);
 			$this->e2ee->processPending($userId, $maxSeconds);
+			$this->ensureCurrent($userId, $generation);
 
 			$this->setState($userId, 'last_sync', (string)time());
 			if ($done) {
@@ -77,13 +86,19 @@ class SyncService {
 			$this->setState($userId, 'last_sync', (string)time());
 			$this->setState($userId, 'last_error', $e->getMessage());
 			return ['done' => false, 'changed' => $changed, 'error' => $e->getMessage(), 'busy' => false];
+		} catch (SyncCancelledException) {
+			// Disconnected, switched target or reset while this sync ran: what it stored since then
+			// belongs to the old state. Start over (or, after a disconnect, leave nothing behind).
+			$this->logger->info('JoplinNC: sync for ' . $userId . ' stopped: the connection changed meanwhile');
+			$this->reset($userId);
+			return ['done' => false, 'changed' => 0, 'error' => '', 'busy' => false];
 		} finally {
 			$this->locking->releaseLock($lock, ILockingProvider::LOCK_EXCLUSIVE);
 		}
 	}
 
 	/** @return array{0: bool, 1: int} done, changed */
-	private function syncJoplinServer(string $userId, SyncTarget $client, float $started, ?float $maxSeconds): array {
+	private function syncJoplinServer(string $userId, SyncTarget $client, string $generation, float $started, ?float $maxSeconds): array {
 		$changed = 0;
 		$done = false;
 		$cursor = $this->getState($userId, 'cursor');
@@ -100,7 +115,8 @@ class SyncService {
 				continue;
 			}
 
-			$changed += $this->applyPage($userId, $client, $page['items']);
+			$changed += $this->applyPage($userId, $client, $generation, $page['items']);
+			$this->ensureCurrent($userId, $generation);
 			$cursor = $page['cursor'];
 			$this->setState($userId, 'cursor', $cursor);
 
@@ -116,7 +132,7 @@ class SyncService {
 	}
 
 	/** @return array{0: bool, 1: int} done, changed */
-	private function syncWebDav(string $userId, WebDavClient $client, float $started, ?float $maxSeconds): array {
+	private function syncWebDav(string $userId, WebDavClient $client, string $generation, float $started, ?float $maxSeconds): array {
 		$listing = $this->clients->withRetry($userId, $client, fn (WebDavClient $c) => $c->listRoot());
 		$known = $this->targetState->load($userId);
 		$changed = 0;
@@ -145,6 +161,7 @@ class SyncService {
 				break;
 			}
 			$contents = $this->clients->withRetry($userId, $client, fn (WebDavClient $c) => $c->getMany($batch));
+			$this->ensureCurrent($userId, $generation);
 			foreach ($contents as $name => $content) {
 				if ($content !== null && $this->applyItem($userId, strtolower(substr($name, 0, 32)), $content)) {
 					$changed++;
@@ -174,6 +191,11 @@ class SyncService {
 
 	/** Forget everything for this user (cache and cursor); the next sync starts from scratch. */
 	public function reset(string $userId): void {
+		// First, so that a sync running in another process stops before its next write.
+		// Not after a disconnect: that would leave a setting behind.
+		if ($this->credentials->isConfigured($userId)) {
+			$this->setState($userId, self::EPOCH, bin2hex(random_bytes(8)));
+		}
 		$this->items->deleteAll($userId);
 		$this->resourceCache->clearUser($userId);
 		$this->targetState->clear($userId);
@@ -196,7 +218,7 @@ class SyncService {
 	 * @param list<array<string, mixed>> $deltaItems
 	 * @return int number of changed items
 	 */
-	private function applyPage(string $userId, SyncTarget $client, array $deltaItems): int {
+	private function applyPage(string $userId, SyncTarget $client, string $generation, array $deltaItems): int {
 		// Only the last change per item matters within a page.
 		$latest = [];
 		foreach ($deltaItems as $d) {
@@ -215,6 +237,7 @@ class SyncService {
 				continue;
 			}
 			$content = $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getItemContent($id . '.md'));
+			$this->ensureCurrent($userId, $generation);
 			if ($content === null) {
 				$this->forget($userId, $id); // deleted since the delta was produced
 				$changed++;
@@ -252,6 +275,30 @@ class SyncService {
 	private function forget(string $userId, string $id): void {
 		$this->items->delete($userId, $id);
 		$this->resourceCache->invalidate($userId, $id);
+	}
+
+	/**
+	 * What a sync writes for: the connection (target, URL, account) and the reset epoch, read
+	 * fresh from the database, since another request may have changed them meanwhile.
+	 */
+	private function generation(string $userId): string {
+		$this->userConfig->clearCache($userId);
+		if (!$this->credentials->isConfigured($userId)) {
+			return '';
+		}
+		return implode("\n", [
+			$this->credentials->getKind($userId),
+			$this->credentials->getServerUrl($userId),
+			$this->credentials->getEmail($userId),
+			$this->getState($userId, self::EPOCH),
+		]);
+	}
+
+	/** @throws SyncCancelledException */
+	private function ensureCurrent(string $userId, string $generation): void {
+		if ($this->generation($userId) !== $generation) {
+			throw new SyncCancelledException();
+		}
 	}
 
 	private function getState(string $userId, string $key): string {

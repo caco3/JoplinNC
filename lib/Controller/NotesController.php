@@ -202,13 +202,18 @@ class NotesController extends Controller {
 		$mime = $this->items->dec($row['mime']) ?: 'application/octet-stream';
 		$name = $this->downloadName($this->items->dec($row['title']), (string)$row['file_extension'] ?: (string)($meta['file_extension'] ?? ''), $id);
 		// Only show inline what browsers can display safely; everything else is downloaded.
-		$inline = !$download && preg_match('#^(image/(png|jpe?g|gif|webp|avif|bmp)|application/pdf|audio/|video/)#', $mime);
+		// The type comes from the synced item, i.e. from whoever can write to the sync target.
+		$inline = !$download && preg_match('#^(image/(png|jpe?g|gif|webp|avif|bmp)|application/pdf|audio/[a-z0-9.+-]+|video/[a-z0-9.+-]+)$#', $mime);
+		// Media keep their type (an SVG diagram needs it to show in <img>, where it cannot run scripts);
+		// anything else is sent as octet-stream: with nosniff, no page can load it as script or style.
+		$media = preg_match('#^((image|audio|video)/[a-z0-9.+-]+|application/pdf)$#', $mime);
 		$response = new DataDisplayResponse($content, Http::STATUS_OK, [
-			'Content-Type' => $mime,
-			'Content-Disposition' => ($inline ? 'inline' : 'attachment') . '; filename="' . addcslashes($name, '"\\') . '"',
+			'Content-Type' => $media ? $mime : 'application/octet-stream',
 			'X-Content-Type-Options' => 'nosniff',
 			'Cache-Control' => 'private, no-store',
 		]);
+		// After the constructor: it sets "inline; filename=""" itself, over a header passed to it.
+		$response->addHeader('Content-Disposition', ($inline ? 'inline' : 'attachment') . '; filename="' . addcslashes($name, '"\\') . '"');
 		return $response;
 	}
 

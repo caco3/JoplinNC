@@ -33,6 +33,8 @@ class JoplinCrypto {
 	public const SJCL1B = 7;
 	public const KEY_V1 = 8;
 	public const FILE_V1 = 9;
+	/** Joplin's SJCL methods use 101 to 10,000 iterations; far above that is a crafted item. */
+	private const SJCL_MAX_ITER = 1_000_000;
 	public const STRING_V1 = 10;
 	public const STRING_KEY_V1 = 11;
 
@@ -230,7 +232,8 @@ class JoplinCrypto {
 		$salt = base64_decode((string)($p['salt'] ?? ''), true);
 		$ct = base64_decode((string)($p['ct'] ?? ''), true);
 		$adata = base64_decode((string)($p['adata'] ?? ''), true);
-		if (!in_array($ks, [128, 192, 256], true) || !in_array($ts, [64, 96, 128], true) || $iter < 1
+		// The iteration count comes from synced data: bounded, so a crafted item cannot stall a request.
+		if (!in_array($ks, [128, 192, 256], true) || !in_array($ts, [64, 96, 128], true) || $iter < 1 || $iter > self::SJCL_MAX_ITER
 			|| $iv === false || strlen($iv) < 7 || $salt === false || $ct === false || $adata === false || strlen($ct) < $ts / 8) {
 			throw new JoplinCryptoException('Invalid SJCL data', 'invalid');
 		}

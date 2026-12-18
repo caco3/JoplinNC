@@ -144,6 +144,7 @@
 			</NcEmptyContent>
 			<UnlockView v-else-if="locked" @unlocked="onUnlocked" />
 			<NoteView v-else
+				ref="noteView"
 				:note="note"
 				:error="noteError"
 				:folder-title="noteFolderTitle"
@@ -383,13 +384,12 @@ export default {
 		this.writeHash(true)
 		if (this.state.configured) this.sync()
 		window.addEventListener('focus', this.onFocus)
+		// popstate also fires for a hash typed into the address bar; hashchange as well would run it twice.
 		window.addEventListener('popstate', this.onPopState)
-		window.addEventListener('hashchange', this.onPopState)
 	},
 	beforeUnmount() {
 		window.removeEventListener('focus', this.onFocus)
 		window.removeEventListener('popstate', this.onPopState)
-		window.removeEventListener('hashchange', this.onPopState)
 	},
 	methods: {
 		t,
@@ -454,9 +454,17 @@ export default {
 			this.writeHash()
 			this.loadNotes()
 		},
+		/** Saves the open editor before it closes; false (editor stays open, error shown) if that failed. */
+		async closeEditor() {
+			if (!this.editing) return true
+			const saved = await (this.$refs.noteView?.$refs.editor?.flush() ?? true)
+			if (saved) this.editing = false
+			return saved
+		},
 		async openNote(id, { history = true } = {}) {
 			if (id !== this.selectedNoteId) {
-				this.editing = false
+				// Waiting for the save also keeps the note list and the reopened note up to date.
+				if (!(await this.closeEditor())) return
 				this.message = null
 			}
 			this.selectedNoteId = id
@@ -473,7 +481,7 @@ export default {
 					this.noteError = e.message
 				}
 			} finally {
-				this.loadingNote = false
+				if (this.selectedNoteId === id) this.loadingNote = false
 			}
 		},
 		writeHash(replace = false) {
@@ -544,12 +552,17 @@ export default {
 		async refresh() {
 			if (this.locked) return
 			await Promise.all([this.loadFolders(), this.loadNotes()])
-			if (this.selectedNoteId) {
+			const id = this.selectedNoteId
+			if (id) {
 				try {
-					this.note = (await api.note(this.selectedNoteId)).note
+					const note = (await api.note(id)).note
+					// The user may have opened another note meanwhile.
+					if (this.selectedNoteId === id) this.note = note
 				} catch (e) {
-					this.note = null
-					this.noteError = e.message
+					if (this.selectedNoteId === id) {
+						this.note = null
+						this.noteError = e.message
+					}
 				}
 			}
 		},
