@@ -9,6 +9,8 @@ services:
     environment:
       APP_PORT: "22300"
       APP_BASE_URL: http://joplin:22300
+      # Turns off the login rate limits (10 per minute and address), nothing else.
+      JOPLIN_IS_TESTING: "1"
       # SQLite (default) keeps the test system self-contained.
     healthcheck:
       # Joplin Server only answers requests whose Host matches APP_BASE_URL.

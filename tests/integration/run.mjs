@@ -389,8 +389,8 @@ async function run(target) {
 }
 
 /**
- * Syncs the Joplin terminal app. Joplin Server allows 10 logins per minute and address and the
- * terminal app logs in on every sync, so wait as long as the server asks and try again.
+ * Syncs the Joplin terminal app. The test server has its login rate limit turned off
+ * (JOPLIN_IS_TESTING); should a server still answer "Too many login attempts", wait and retry.
  */
 async function cliSync(target) {
 	let out = ''
@@ -405,9 +405,9 @@ async function cliSync(target) {
 
 /** An attachment as the Joplin terminal app has it, which downloads (and decrypts) them in the background after a sync. */
 async function cliResource(target, cfg, id, ext) {
-	for (let i = 0; i < 8; i++) {
+	for (let i = 0; i < 10; i++) {
 		if (i) {
-			await sleep(4000)
+			await sleep(2000)
 			await cliSync(target)
 			if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
 		}
