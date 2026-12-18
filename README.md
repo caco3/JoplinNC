@@ -47,7 +47,7 @@ JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcl
 At the time of writing (December 2026), these are the ways to use Joplin notes in a browser on your own server.
 
 ✅ yes / good · ⚠️ limited or watch out · ❌ no / poor · ❔ not checked by us (corrections welcome) · – does not apply  
-Speed: 🐆 fast · 🐌 slow · 🐆🐌 fast with few notes, slow with many
+Speed: 🚀 fast · 🐌 slow · 🚀🐌 fast with few notes, slow with many
 
 The numbers in the first column point to the [notes below the table](#notes-on-the-comparison).
 
@@ -62,9 +62,9 @@ The numbers in the first column point to the [notes below the table](#notes-on-t
 | In the Nextcloud App Store | ⚠️ | – | ❌ |
 | Made by the Joplin project | ❌ | ✅ | ❌ |
 | ***Speed*** <sup>[3](#n3)</sup> | | | |
-| First load on a new or public PC | 🐆 | 🐌 | 🐆🐌 |
-| Later loads | 🐆 | 🐆 | 🐌 |
-| Opening and saving notes in a large collection | 🐆 | 🐆 | 🐌 |
+| First load on a new or public PC | 🚀 | 🐌 | 🚀🐌 |
+| Later loads | 🚀 | 🚀 | 🐌 |
+| Opening and saving notes in a large collection | 🚀 | 🚀 | 🐌 |
 | ***Privacy and security*** | | | |
 | No notes left on the computer <sup>[4](#n4)</sup> | ✅ | ❌ | ❌ |
 | Notes readable only on the sync target <sup>[5](#n5)</sup> | ❌ | ❌ | ❌ |
