@@ -4,12 +4,14 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## 0.10.1 – 2026-12-19
+
 ### Changed
 - The note list loads much faster with large collections: it shows a stored excerpt instead of loading every note body, and shows at most 1000 notes with a hint to search or pick a notebook for the others.
 - Backlinks ("Linked from") and links are found from a stored list of each note's links, also fast with end-to-end encryption. Existing notes are updated when they are first needed.
 
 ### Added
-- Integration tests: Joplin Server with end-to-end encryption (second account); notes with simple and complex draw.io diagrams, a diagram saved as PNG and one containing a PNG picture; editing a diagram from JoplinNC.
+- Integration tests: Joplin Server with end-to-end encryption (second account); notes with simple and complex draw.io diagrams, a diagram saved as PNG and one containing a PNG picture; editing a diagram from JoplinNC. Joplin Server's login rate limit is turned off in the test server.
 - Deleting a Nextcloud user deletes the notes, attachments and sync state JoplinNC stored for them.
 
 ### Fixed
@@ -33,6 +35,7 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 - Server URLs with a user name, password, query or fragment are rejected.
 - Attachments that are not images, audio, video or PDF are sent as `application/octet-stream`; only exact image, audio, video and PDF types are shown inline.
 - A crafted encrypted item with a huge key derivation iteration count is rejected instead of keeping the server busy.
+- Note rendering uses patched versions of markdown-it (14.3), linkify-it (5.0), KaTeX (0.18) and moment (2.31) instead of the versions pinned by Joplin's renderer (quadratic-time denial of service on crafted notes, KaTeX prototype-pollution hardening). Build tools updated as well (glob, minimatch, semver).
 
 ## 0.9.0 – 2026-12-17
 
