@@ -6,11 +6,10 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ### Changed
 - The apps menu shows the full name JoplinNC instead of "Joplin".
-- Connection dialog: the three sync targets are listed one below the other, each with a short explanation of what it is and what it needs; the dialog keeps its size (600 × 690 px) when switching between them.
-- Connection dialog: the sync target choice has a title and separators. Once notes were synced, the kind of sync target can only be changed after disconnecting (which asks first and deletes the local copy); the server refuses it too.
+- The connection dialog is now Nextcloud's settings dialog (*Settings* at the bottom of the navigation) with a sidebar: *Sync target* and *Connection*; it shows the JoplinNC version.
+- Sync target: the three kinds are listed one below the other, each with a short explanation of what it is and what it needs. Once notes were synced, the kind can only be changed after disconnecting; the server refuses it too.
+- Texts about disconnecting say what happens: JoplinNC clears its cache of your notes and attachments; the notes on the sync target are not touched.
 - README: how to install and update the app (`occ upgrade` after replacing the files).
-
-### Changed
 - Release archives are named `joplinnc-<x.y.z>.tar.gz` again; only builds between releases carry `+<commits>-<commit>`, and `-dirty` marks a build with uncommitted changes.
 - The App Store workflow checks the version inside the archive before signing it, shows the App Store's error message, and can publish a nightly.
 

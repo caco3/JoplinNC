@@ -225,7 +225,7 @@ export async function browserChecks({ check, nc, user, password, occ, folderId, 
 
 		// http:// warning in the connection dialog (the test connection uses http://)
 		await go()
-		await clickText('button', 'Connection')
+		await clickText('#app-navigation-vue button, .app-navigation button', 'Settings')
 		await sleep(1000)
 		check('browser: warning for an http:// sync target', (await text()).includes('instead of https://'))
 

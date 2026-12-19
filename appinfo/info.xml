@@ -14,7 +14,7 @@ Nextcloud syncs your notes in the background from **Joplin Server**, from a **We
 - Note links, backlinks and note history
 - Joplin end-to-end encryption: the master password is asked once per session and never stored
 
-Disconnecting deletes everything JoplinNC stored in Nextcloud; your notes on the sync target stay untouched.
+JoplinNC keeps a cache of your notes in Nextcloud. Disconnecting clears it and forgets the connection; your notes on the sync target stay untouched.
 
 Available in English and German.
 
@@ -28,7 +28,7 @@ Nextcloud synchronisiert deine Notizen im Hintergrund vom **Joplin Server**, aus
 - Links zwischen Notizen, Rückverweise und Notizverlauf
 - Joplin-Ende-zu-Ende-Verschlüsselung: Das Master-Passwort wird einmal pro Sitzung abgefragt und nie gespeichert
 
-Beim Trennen wird alles gelöscht, was JoplinNC in Nextcloud gespeichert hat; deine Notizen am Synchronisationsziel bleiben unverändert.
+JoplinNC hält einen Zwischenspeicher deiner Notizen in Nextcloud. Beim Trennen wird er geleert und die Verbindung vergessen; deine Notizen am Synchronisationsziel bleiben unverändert.
 
 Nicht mit dem Joplin-Projekt oder der Nextcloud GmbH verbunden. Mit Unterstützung von KI entwickelt.]]></description>
     <!-- Set from the git tag by tools/package.sh (tools/version.sh); never edit it here. -->

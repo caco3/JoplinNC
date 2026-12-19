@@ -28,7 +28,7 @@ class Uninstall implements IRepairStep {
 	}
 
 	public function getName(): string {
-		return 'Delete the notes, caches and settings JoplinNC stored';
+		return 'Delete the JoplinNC cache (notes and attachments) and its settings';
 	}
 
 	public function run(IOutput $output): void {

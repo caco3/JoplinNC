@@ -98,7 +98,7 @@
 							<template #icon>
 								<NcIconSvgWrapper :path="mdiCogOutline" />
 							</template>
-							{{ t('Connection') }}
+							{{ t('Settings') }}
 						</NcButton>
 					</div>
 				</div>
@@ -175,7 +175,7 @@
 				@select-folder="select({ kind: 'folder', id: $event })" />
 		</NcAppContent>
 
-		<ConnectionDialog v-model:open="showConnection" @changed="onConnectionChanged" />
+		<SettingsDialog v-model:open="showConnection" @changed="onConnectionChanged" />
 
 		<NcDialog v-if="showMove"
 			:name="t('Move to notebook')"
@@ -210,10 +210,10 @@ import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
-import ConnectionDialog from './components/ConnectionDialog.vue'
 import FolderItem from './components/FolderItem.vue'
 import NoteList from './components/NoteList.vue'
 import NoteView from './components/NoteView.vue'
+import SettingsDialog from './components/SettingsDialog.vue'
 import UnlockView from './components/UnlockView.vue'
 import { api } from './api.js'
 import { formatRelative, t } from './util.js'
@@ -250,9 +250,9 @@ function buildHash(selection, noteId) {
 export default {
 	name: 'App',
 	components: {
-		ConnectionDialog, FolderItem, NcAppContent, NcAppNavigation, NcAppNavigationCaption, NcAppNavigationItem,
+		FolderItem, NcAppContent, NcAppNavigation, NcAppNavigationCaption, NcAppNavigationItem,
 		NcAppNavigationNewItem, NcAppNavigationSpacer, NcButton, NcContent, NcCounterBubble, NcDialog, NcEmptyContent,
-		NcIconSvgWrapper, NcLoadingIcon, NcSelect, NoteList, NoteView, UnlockView,
+		NcIconSvgWrapper, NcLoadingIcon, NcSelect, NoteList, NoteView, SettingsDialog, UnlockView,
 	},
 	data() {
 		return {
