@@ -11,6 +11,7 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 - Texts about disconnecting say what happens: JoplinNC clears its cache of your notes and attachments; the notes on the sync target are not touched.
 - No sync error is shown after disconnecting; the error card says "Sync failed" for every kind of sync target.
 - The "Joplin syncs to this Nextcloud" helper in the WebDAV settings looks like a button; the WebDAV explanation says that it also works with this Nextcloud, where "Folder in my files" is simpler and faster.
+- Settings: the connection is tested before it is stored, so a wrong password or address never replaces a working connection (nor clears the cache). The button says *Connect*, or *Save* for a change, and appears only when there is something to save; the *Test* button is gone. Like Nextcloud's own settings, the dialog closes with ×.
 - README: how to install and update the app (`occ upgrade` after replacing the files).
 - Release archives are named `joplinnc-<x.y.z>.tar.gz` again; only builds between releases carry `+<commits>-<commit>`, and `-dirty` marks a build with uncommitted changes.
 - The App Store workflow checks the version inside the archive before signing it, shows the App Store's error message, and can publish a nightly.

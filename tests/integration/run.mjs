@@ -202,6 +202,12 @@ async function run(target) {
 	const switched = await nc.post('/api/connection', other)
 	const after = await nc.get('/api/connection')
 	check('another kind of sync target is refused until disconnecting', switched.httpStatus === 409 && after.targetLocked === true && after.target === cfg.target, `${switched.httpStatus} ${JSON.stringify(after)}`)
+	// Settings are tested before they are stored: a failing change keeps the working connection and the notes.
+	const notesBefore = (await nc.notes()).length
+	const broken = await nc.post('/api/connection', cfg.target === 'folder' ? { ...cfg, serverUrl: '/No-such-folder' } : { ...cfg, password: 'wrong-password' })
+	const kept = await nc.get('/api/connection')
+	const resync = await nc.syncAll()
+	check('a failing change is not stored (connection and notes kept)', broken.ok === false && kept.serverUrl === cfg.serverUrl.replace(/\/$/, '') && (await nc.notes()).length === notesBefore && resync.result?.done && !resync.result.error, `${JSON.stringify(broken).slice(0, 200)} ${JSON.stringify(kept)} ${JSON.stringify(resync.result)}`)
 
 	if (cfg.e2ee) {
 		check('encrypted target detected, notes locked', sync.e2ee?.enabled && !sync.e2ee.unlocked && sync.e2ee.pending > 0, JSON.stringify(sync.e2ee))

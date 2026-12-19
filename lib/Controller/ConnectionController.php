@@ -31,7 +31,7 @@ use OCP\IRequest;
 use OCP\IUserSession;
 
 /**
- * Stores the connection to the sync target (Joplin Server or WebDAV) and tests it end to end.
+ * Tests the connection to the sync target (Joplin Server, WebDAV or a folder in the own files) end to end and stores it once it works.
  */
 class ConnectionController extends Controller {
 	/** Upper bound for the delta scan in the connection test. */
@@ -112,13 +112,27 @@ class ConnectionController extends Controller {
 		if ($kind !== SyncTarget::KIND_FOLDER && $password === '' && (!$sameTarget || $this->credentials->getPassword($userId) === '')) {
 			return new JSONResponse(['error' => 'Please enter the password.'], Http::STATUS_BAD_REQUEST);
 		}
+		// Test first: only a connection that works replaces the stored one (and clears the cache of another target).
+		[$result, $sessionId] = $this->check(
+			$userId,
+			$kind,
+			rtrim($serverUrl, '/'),
+			trim($email),
+			$password !== '' ? $password : $this->credentials->getPassword($userId),
+		);
+		if (!$result['ok']) {
+			return new JSONResponse($result);
+		}
 		if (!$sameTarget && $this->credentials->isConfigured($userId)) {
 			// Another sync target: the cached notes and the unlocked keys belong to the old one.
 			$this->e2ee->lock();
 			$this->sync->reset($userId);
 		}
 		$this->credentials->save($userId, $serverUrl, $email, $password, $kind);
-		return $this->test();
+		if ($sessionId !== '') {
+			$this->credentials->setSessionId($userId, $sessionId);
+		}
+		return new JSONResponse($result);
 	}
 
 	/**
@@ -153,23 +167,36 @@ class ConnectionController extends Controller {
 		if (!$this->credentials->isConfigured($userId)) {
 			return new JSONResponse(['error' => 'No Joplin Server connection configured yet.'], Http::STATUS_BAD_REQUEST);
 		}
-
-		if ($this->credentials->getKind($userId) === SyncTarget::KIND_WEBDAV) {
-			return $this->testFolder(new WebDavClient(
-				$this->clientService,
-				$this->credentials->getServerUrl($userId),
-				$this->credentials->getEmail($userId),
-				$this->credentials->getPassword($userId),
-			));
+		[$result, $sessionId] = $this->check(
+			$userId,
+			$this->credentials->getKind($userId),
+			$this->credentials->getServerUrl($userId),
+			$this->credentials->getEmail($userId),
+			$this->credentials->getPassword($userId),
+		);
+		if ($sessionId !== '') {
+			$this->credentials->setSessionId($userId, $sessionId);
 		}
-		if ($this->credentials->getKind($userId) === SyncTarget::KIND_FOLDER) {
-			return $this->testFolder($this->clients->folder($userId, $this->credentials->getServerUrl($userId)));
+		return new JSONResponse($result);
+	}
+
+	/**
+	 * Tests a sync target with the given settings; stores nothing.
+	 *
+	 * @return array{0: array<string, mixed>, 1: string} the result for the browser, and the Joplin Server session id ('' if none)
+	 */
+	private function check(string $userId, string $kind, string $serverUrl, string $email, #[\SensitiveParameter] string $password): array {
+		if ($kind === SyncTarget::KIND_WEBDAV) {
+			return [$this->testFolder(new WebDavClient($this->clientService, $serverUrl, $email, $password)), ''];
+		}
+		if ($kind === SyncTarget::KIND_FOLDER) {
+			return [$this->testFolder($this->clients->folder($userId, $serverUrl)), ''];
 		}
 
 		$steps = [];
 		$client = new JoplinServerClient(
 			$this->clientService,
-			$this->credentials->getServerUrl($userId),
+			$serverUrl,
 			$this->appManager->getAppVersion(Application::APP_ID),
 		);
 
@@ -179,8 +206,7 @@ class ConnectionController extends Controller {
 			$steps[] = ['step' => 'ping', 'ok' => true, 'detail' => (string)($ping['message'] ?? 'ok'), 'ms' => $this->ms($started)];
 
 			$started = microtime(true);
-			$sessionId = $client->login($this->credentials->getEmail($userId), $this->credentials->getPassword($userId));
-			$this->credentials->setSessionId($userId, $sessionId);
+			$sessionId = $client->login($email, $password);
 			$steps[] = ['step' => 'login', 'ok' => true, 'detail' => 'Logged in', 'ms' => $this->ms($started)];
 
 			$started = microtime(true);
@@ -223,20 +249,24 @@ class ConnectionController extends Controller {
 				'ms' => $this->ms($started),
 			];
 
-			return new JSONResponse([
+			return [[
 				'ok' => true,
 				'steps' => $steps,
 				'info' => $infoSummary,
 				'counts' => $counts,
-			]);
+			], $sessionId];
 		} catch (JoplinServerException $e) {
 			$steps[] = ['step' => 'error', 'ok' => false, 'detail' => $e->getMessage()];
-			return new JSONResponse(['ok' => false, 'steps' => $steps, 'error' => $e->getMessage()]);
+			return [['ok' => false, 'steps' => $steps, 'error' => $e->getMessage()], ''];
 		}
 	}
 
-	/** List the sync folder (WebDAV or in this Nextcloud) and read info.json. Read-only. */
-	private function testFolder(FolderTarget $client): JSONResponse {
+	/**
+	 * List the sync folder (WebDAV or in this Nextcloud) and read info.json. Read-only.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function testFolder(FolderTarget $client): array {
 		$steps = [];
 		try {
 			$started = microtime(true);
@@ -247,7 +277,7 @@ class ConnectionController extends Controller {
 			$started = microtime(true);
 			$info = $client->getInfo();
 			$steps[] = ['step' => 'info', 'ok' => $info !== null, 'detail' => $info === null ? 'info.json not found: is this the folder Joplin syncs to?' : 'info.json read', 'ms' => $this->ms($started)];
-			return new JSONResponse([
+			return [
 				'ok' => $info !== null,
 				'steps' => $steps,
 				'info' => $info === null ? null : [
@@ -258,10 +288,10 @@ class ConnectionController extends Controller {
 				],
 				'counts' => ['items' => $items, 'deleted' => 0, 'resources' => 0, 'locks' => 0, 'other' => count($files) - $items],
 				'error' => $info === null ? 'info.json not found: is this the folder Joplin syncs to?' : null,
-			]);
+			];
 		} catch (JoplinServerException $e) {
 			$steps[] = ['step' => 'error', 'ok' => false, 'detail' => $e->getMessage()];
-			return new JSONResponse(['ok' => false, 'steps' => $steps, 'error' => $e->getMessage()]);
+			return ['ok' => false, 'steps' => $steps, 'error' => $e->getMessage()];
 		}
 	}
 

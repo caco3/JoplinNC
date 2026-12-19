@@ -131,7 +131,7 @@ The same scenario runs against these sync targets:
 Checks in each scenario:
 
 1. **Setup**: app enabled, installed version matches the packed `info.xml` (version from git), sync target seeded (for `joplinserver-e2ee` also the second account is created)
-2. **Connect and sync**: URLs with credentials or a query are rejected (`folder`: paths leaving the own files rejected, a missing folder fails the test); connection test passes; first sync completes without error; another kind of sync target refused (409) until disconnecting
+2. **Connect and sync**: URLs with credentials or a query are rejected (`folder`: paths leaving the own files rejected, a missing folder fails the test); connection test passes; first sync completes without error; another kind of sync target refused (409) until disconnecting; a failing change (wrong password, missing folder) is not stored: connection and notes stay
 3. **E2EE only**: encrypted target detected and notes locked; no notes listed while locked; wrong master password rejected (403); unlock decrypts everything
 4. **Seeded data in JoplinNC**: notebook hierarchy; all seeded notes; note in the trash; Markdown content (umlauts, emoji, table, checklist); tag; to-do with due date; completed to-do; long note; note in sub-notebook; both attachments served unchanged (SHA-256), the image inline with its type and the CSV as an `application/octet-stream` download; full-text search
 5. **draw.io diagrams**: links in plugin format; every diagram served unchanged with the right type (SVG, PNG); the embedded diagram is kept (SVG `content` attribute, PNG text chunk); the embedded PNG picture and both pages of the complex diagram are there

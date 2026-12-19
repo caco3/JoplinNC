@@ -74,11 +74,11 @@
 					:helper-text="passwordHint"
 					autocomplete="new-password" />
 				<div class="connection__buttons">
-					<NcButton type="submit" variant="primary" :disabled="busy">
-						{{ t('Save and test') }}
-					</NcButton>
-					<NcButton v-if="configured" :disabled="busy" @click="test">
-						{{ t('Test') }}
+					<NcButton v-if="changed"
+						type="submit"
+						variant="primary"
+						:disabled="busy">
+						{{ configured ? t('Save') : t('Connect') }}
 					</NcButton>
 					<NcButton v-if="configured"
 						variant="error"
@@ -122,7 +122,7 @@ export default {
 	},
 	emits: ['update:open', 'changed'],
 	data() {
-		return { target: 'joplinserver', serverUrl: '', email: '', password: '', configured: false, targetLocked: false, busy: false, error: '', result: null, loading: false }
+		return { target: 'joplinserver', serverUrl: '', email: '', password: '', configured: false, saved: null, targetLocked: false, busy: false, error: '', result: null, loading: false }
 	},
 	computed: {
 		/** The sync targets with what each one needs. */
@@ -132,6 +132,17 @@ export default {
 				{ value: 'webdav', name: t('WebDAV / Nextcloud'), text: t('Your Joplin apps sync to a WebDAV folder on any WebDAV server or Nextcloud. You need the folder\'s WebDAV address, your user name and your password. This also works with this Nextcloud, but there "Folder in my files" is simpler and faster.') },
 				{ value: 'folder', name: t('Folder in my files'), text: t('Your Joplin apps sync to a folder in this Nextcloud (Synchronisation → Nextcloud). JoplinNC reads it directly from your files: no password, and faster than WebDAV.') },
 			]
+		},
+		/**
+		 * True when there is something to save: no connection yet, or a field differs from the stored one.
+		 * Like Nextcloud's own settings, the dialog has no save or close button otherwise (it closes with ×).
+		 */
+		changed() {
+			if (!this.configured || !this.saved) return true
+			return this.password !== ''
+				|| this.target !== this.saved.target
+				|| this.serverUrl !== this.saved.serverUrl
+				|| this.email !== this.saved.email
 		},
 		/** True for an unencrypted http:// address. */
 		insecure() {
@@ -164,6 +175,7 @@ export default {
 				this.serverUrl = conn.serverUrl
 				this.email = conn.email
 				this.configured = conn.configured
+				this.remember()
 				this.targetLocked = !!conn.targetLocked
 				await this.$nextTick()
 				this.loading = false
@@ -172,6 +184,10 @@ export default {
 	},
 	methods: {
 		t,
+		/** Remembers the stored connection, to tell whether the form was changed. */
+		remember() {
+			this.saved = { target: this.target, serverUrl: this.serverUrl, email: this.email }
+		},
 		useThisNextcloud() {
 			const uid = getCurrentUser()?.uid || ''
 			// generateRemoteUrl includes the web root of Nextcloud installs in a sub-folder.
@@ -198,11 +214,9 @@ export default {
 			this.password = ''
 			if (result?.ok) {
 				this.configured = true
+				this.remember()
 				this.$emit('changed')
 			}
-		},
-		test() {
-			this.run(api.testConnection())
 		},
 		async forget() {
 			if (!window.confirm(t('Disconnect? JoplinNC clears its cache (notes and attachments) and forgets the connection and the keys. Your notes on the sync target are not touched.'))) {
