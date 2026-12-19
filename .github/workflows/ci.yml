@@ -35,6 +35,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the package name counts the commits since the version
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -50,9 +52,13 @@ jobs:
           curl -sSfo "$RUNNER_TEMP/info.xsd" https://apps.nextcloud.com/schema/apps/info.xsd
           xmllint --noout --schema "$RUNNER_TEMP/info.xsd" appinfo/info.xml
       - name: Build and package
-        run: tools/package.sh
+        id: package
+        # Named <version>+<commits since the version>-<commit>, e.g. joplinnc-0.11.1+3-5ff66621.tar.gz
+        run: |
+          file=$(DEV=1 tools/package.sh | tail -1)
+          echo "name=$(basename "$file" .tar.gz)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: joplinnc-app
+          name: ${{ steps.package.outputs.name }}
           path: build/joplinnc-*.tar.gz
           if-no-files-found: error
