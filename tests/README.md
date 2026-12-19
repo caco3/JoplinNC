@@ -55,13 +55,13 @@ All test data is invented. Never add real notes.
 - reads info.json, items and attachments; the listing has files with ETags but no folders
 - writes (creating `.resource/` when needed) and deletes
 - only Joplin item names accepted; a missing folder is reported
-- paths normalised; paths leaving the folder (`..`, control characters) rejected
+- paths normalised; paths leaving the folder (`..`, control characters) rejected; files above the download limit not read
 
 **CredentialStoreTest**
 - password stored encrypted; the own-files folder needs no password and keeps none; unknown kind counts as Joplin Server; clear removes everything
 
 **TranslateErrorsMiddlewareTest**
-- `error` messages translated at any depth of a JSON response; unknown messages and other responses unchanged
+- `error` messages translated at any depth of a JSON response; unknown messages, messages with `%` and other responses unchanged
 
 **WebDavClientTest**
 - listing has files only; falls back to the modification time without ETag
@@ -72,6 +72,10 @@ All test data is invented. Never add real notes.
 - text changed in another app since the note was opened: own text uploaded as a conflict copy (`is_conflict`, `conflict_original_id`), the other version kept; other changes, or the same text, are no conflict
 - note deleted elsewhere: an edit becomes a conflict copy, otherwise 404
 - nothing written to a locked encrypted target (423), a target not set up or of another sync version (409); lock held by an upgrade reported; invalid ids rejected
+- with end-to-end encryption, what is read from the target is stored sealed, never as plain text
+
+**AttachmentNameTest**
+- file names of served attachments: control characters and path separators replaced; an extension that is not letters and digits (a line break would drop the `Content-Disposition` header) left out
 
 **AppLifecycleTest**
 - background job syncs every connected user, survives one user's failure, uses the admin's interval
@@ -139,7 +143,7 @@ Checks in each scenario:
 11. **Sync lock renewal**: a notebook with 25 notes is trashed with the lock renewed before every note (`lock_refresh_seconds` 0); Joplin sees the notes in the trash
 12. **Mark and sweep**: a stray local note (a copied database row) is removed by a full re-read, all other notes stay; with E2EE, the copied sealed values cannot be read in the other row
 13. **Browser** (`webdav` only, `browser.mjs`, Chrome or Chromium via puppeteer-core, user language British English; `BROWSER=0` skips it): code highlighted, maths and diagram shown; the opened note stays in the address after loading; search words marked; saving a diagram from the note view with a fake draw.io editor (new attachment linked, draw.io data kept), and the error in the editor when the upload fails (note unchanged); editor preview: link to a heading scrolls, external link opens outside the preview, scroll position kept while typing; hint when only the first notes are listed; error when the first load fails; warning for an `http://` sync target; no script errors
-14. **E2EE only**: database holds no plain text of the notes; lock; nothing readable after locking; writing refused while locked (423)
+14. **E2EE only**: database holds no plain text of the notes (also not of the note from the conflict check); lock; nothing readable after locking; writing refused while locked (423)
 15. **Encryption turned on in Joplin** (scenarios without E2EE): detected; no notes listed until unlocked; the plain copies are gone from the database; unlock; notes readable again
 16. **Disconnect**: connection settings removed; no notes listed; database rows, stored credentials, sync state and attachment cache deleted; the sync target is unchanged (fingerprint of all items on Joplin Server, or of all files and ETags in the WebDAV folder, before and after)
 

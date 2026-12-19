@@ -69,6 +69,7 @@ class NextcloudFolderClient implements FolderTarget {
 		if ($file === null) {
 			return null;
 		}
+		DownloadLimit::check($file->getSize());
 		try {
 			return $file->getContent();
 		} catch (NotFoundException) {

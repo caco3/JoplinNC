@@ -284,7 +284,7 @@ import HistoryDialog from './HistoryDialog.vue'
 import NoteEditor from './NoteEditor.vue'
 import { resourceUrl } from '../api.js'
 import { clickedDiagramId, drawioUrl, loadDiagram, markDiagrams, replaceDiagram, saveDiagram } from '../drawio.js'
-import { formatDateTime, formatSize, isOverdue, t, toggleTask } from '../util.js'
+import { formatDateTime, formatSize, isOverdue, ITEM_ID_RE, t, toggleTask } from '../util.js'
 
 /** Milliseconds without a change in the search before its words are marked. */
 const HIGHLIGHT_DELAY = 250
@@ -527,7 +527,9 @@ export default {
 			if (event.target.matches?.('input[type=checkbox]')) {
 				event.preventDefault()
 				if (this.readonly || this.busy) return
-				const boxes = [...event.target.ownerDocument.querySelectorAll('#rendered-md input[type=checkbox]')]
+				// Only the checkboxes of Markdown tasks: toggleTask counts those, not checkboxes in raw HTML.
+				const boxes = [...event.target.ownerDocument.querySelectorAll('#rendered-md li.md-checkbox input[type=checkbox]')]
+				if (!boxes.includes(event.target)) return
 				const body = toggleTask(this.note.body, boxes.indexOf(event.target))
 				if (body !== null) this.$emit('update', { body, baseUpdatedTime: this.note.baseUpdatedTime })
 				return
@@ -543,7 +545,9 @@ export default {
 			const id = target.getAttribute('data-resource-id')
 			if (id) {
 				event.preventDefault()
-				if (this.note.resources[id]) {
+				// The attribute comes from the note: anything but an item id could steer a request elsewhere.
+				if (!ITEM_ID_RE.test(id)) return
+				if (Object.hasOwn(this.note.resources || {}, id)) {
 					window.open(resourceUrl(id), '_blank', 'noopener')
 				} else {
 					this.$emit('open-note', id)

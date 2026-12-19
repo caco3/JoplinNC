@@ -34,6 +34,8 @@ class WriteServiceTest extends TestCase {
 	/** @var list<string> calls to the sync target, in order */
 	private array $calls = [];
 	private ?array $info = ['version' => 3, 'e2ee' => ['value' => false]];
+	/** @var array<string, int> local store mode (PLAIN, SEALED) by item id */
+	private array $stored = [];
 	private bool $unlocked = false;
 	private ?JoplinServerException $lockError = null;
 
@@ -65,10 +67,11 @@ class WriteServiceTest extends TestCase {
 
 		$items = $this->createMock(ItemRepository::class);
 		$items->method('find')->willReturnCallback(fn ($u, string $id) => isset($this->local[$id])
-			? ['item_id' => $id, 'item_type' => 1, 'title' => $this->local[$id]['title'], 'body' => $this->local[$id]['body'], 'deleted_time' => 0]
+			? ['item_id' => $id, 'item_type' => 1, 'title' => $this->local[$id]['title'], 'body' => $this->local[$id]['body'], 'deleted_time' => 0, 'parent_id' => '']
 			: null);
-		$items->method('upsert')->willReturnCallback(function ($u, array $item) {
+		$items->method('upsert')->willReturnCallback(function ($u, array $item, int $mode = ItemRepository::PLAIN) {
 			$this->local[$item['id']] = $item;
+			$this->stored[$item['id']] = $mode;
 		});
 		$items->method('delete')->willReturnCallback(function ($u, string $id) {
 			unset($this->local[$id]);
@@ -165,6 +168,16 @@ class WriteServiceTest extends TestCase {
 			$this->assertSame(423, $e->getHttpStatus());
 		}
 		$this->assertSame([], $this->calls);
+	}
+
+	public function testItemsOfAnEncryptedTargetAreStoredSealed(): void {
+		$this->info = ['version' => 3, 'e2ee' => ['value' => true]];
+		$this->unlocked = true;
+		// Restoring a note that is not in the trash only stores what the target holds.
+		$this->remoteNote('a', 'Shopping', self::BASE);
+		$this->local[NoteText::id('a')] = ['title' => 'Shopping', 'body' => ''];
+		$this->service()->restoreNote(self::USER, NoteText::id('a'));
+		$this->assertSame(ItemRepository::SEALED, $this->stored[NoteText::id('a')]);
 	}
 
 	public function testTargetNotSetUpOrOfAnotherVersionIsRefused(): void {

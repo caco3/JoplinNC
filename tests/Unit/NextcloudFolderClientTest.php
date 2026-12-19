@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace OCA\JoplinNC\Tests\Unit;
 
+use OCA\JoplinNC\Service\DownloadLimit;
 use OCA\JoplinNC\Service\JoplinServerException;
 use OCA\JoplinNC\Service\NextcloudFolderClient;
 use OCA\JoplinNC\Service\SyncTarget;
@@ -20,6 +21,8 @@ use PHPUnit\Framework\TestCase;
 class NextcloudFolderClientTest extends TestCase {
 	/** @var array<string, string> path below the sync folder => content */
 	private array $files = [];
+	/** @var array<string, int> sizes that differ from the content (a huge file) */
+	private array $sizes = [];
 	/** @var list<string> user folders asked for */
 	private array $users = [];
 
@@ -35,6 +38,7 @@ class NextcloudFolderClientTest extends TestCase {
 		});
 		$file->method('getEtag')->willReturnCallback(fn () => md5($this->files[$path] ?? ''));
 		$file->method('getMTime')->willReturn(1_700_000_000);
+		$file->method('getSize')->willReturnCallback(fn () => $this->sizes[$path] ?? strlen($this->files[$path] ?? ''));
 		return $file;
 	}
 
@@ -140,6 +144,15 @@ class NextcloudFolderClientTest extends TestCase {
 			}
 		}
 		$this->assertSame([], $this->files);
+	}
+
+	public function testHugeFilesAreNotRead(): void {
+		$id = str_repeat('ab', 16);
+		$this->files['.resource/' . $id] = 'x';
+		$this->sizes['.resource/' . $id] = DownloadLimit::MAX_BYTES + 1;
+		$this->expectException(JoplinServerException::class);
+		$this->expectExceptionMessage('more than 250 MB');
+		$this->client('/Joplin')->getItemContent('.resource/' . $id);
 	}
 
 	public function testMissingFolderIsReported(): void {

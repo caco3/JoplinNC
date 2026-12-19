@@ -40,6 +40,11 @@ class TranslateErrorsMiddlewareTest extends TestCase {
 	public function testUnknownMessagesAndOtherResponsesStay(): void {
 		$json = new JSONResponse(['error' => 'Joplin Server answered with HTTP 502.']);
 		$this->assertSame('Joplin Server answered with HTTP 502.', $this->middleware()->afterController(null, 'x', $json)->getData()['error']);
+		// A server's answer with % is not taken for a format string.
+		$l10n = $this->createMock(IL10N::class);
+		$l10n->expects($this->never())->method('t');
+		$odd = new JSONResponse(['error' => 'Cannot reach Joplin Server: 100% %s %n']);
+		$this->assertSame('Cannot reach Joplin Server: 100% %s %n', (new TranslateErrorsMiddleware($l10n))->afterController(null, 'x', $odd)->getData()['error']);
 		$raw = new DataDisplayResponse('error');
 		$this->assertSame($raw, $this->middleware()->afterController(null, 'x', $raw));
 	}

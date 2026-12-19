@@ -30,7 +30,7 @@ class WebDavClient implements FolderTarget {
 		private IClientService $clientService,
 		string $baseUrl,
 		private string $username,
-		private string $password,
+		#[\SensitiveParameter] private string $password,
 	) {
 		$this->baseUrl = rtrim($baseUrl, '/');
 		$this->basePath = rtrim((string)(parse_url($this->baseUrl, PHP_URL_PATH) ?? ''), '/');
@@ -191,7 +191,7 @@ class WebDavClient implements FolderTarget {
 			'http_errors' => false,
 			// A redirect to another host would take the password along (and a 307 the request body).
 			'allow_redirects' => false,
-		];
+		] + DownloadLimit::guzzleOptions();
 	}
 
 	private function request(string $method, string $name, ?string $body = null, array $headers = []): IResponse {

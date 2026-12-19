@@ -35,7 +35,9 @@ class TranslateErrorsMiddleware extends Middleware {
 	/** Translates the "error" values at any depth (e.g. result.error, sync.error). */
 	public function translate(array $data): array {
 		foreach ($data as $key => $value) {
-			if ($key === 'error' && is_string($value) && $value !== '') {
+			// Only fixed messages: one with a % comes from elsewhere (a server's answer) and would be
+			// taken for a format string.
+			if ($key === 'error' && is_string($value) && $value !== '' && !str_contains($value, '%')) {
 				$data[$key] = $this->l10n->t($value);
 			} elseif (is_array($value)) {
 				$data[$key] = $this->translate($value);

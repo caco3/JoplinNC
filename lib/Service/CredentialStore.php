@@ -60,7 +60,7 @@ class CredentialStore {
 	}
 
 	/** Saves new settings. An empty password keeps the stored one. */
-	public function save(string $userId, string $serverUrl, string $email, string $password, string $kind = SyncTarget::KIND_JOPLIN_SERVER): void {
+	public function save(string $userId, string $serverUrl, string $email, #[\SensitiveParameter] string $password, string $kind = SyncTarget::KIND_JOPLIN_SERVER): void {
 		$this->setValue($userId, 'target', self::kind($kind));
 		$this->setValue($userId, 'server_url', rtrim(trim($serverUrl), '/'));
 		$this->setValue($userId, 'email', trim($email));

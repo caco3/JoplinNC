@@ -53,7 +53,7 @@ class JoplinServerClient implements SyncTarget {
 	 * Logs in and keeps the session id for later requests.
 	 * @return string the session id
 	 */
-	public function login(string $email, string $password): string {
+	public function login(string $email, #[\SensitiveParameter] string $password): string {
 		$session = $this->requestJson('POST', 'api/sessions', body: [
 			'email' => $email,
 			'password' => $password,
@@ -178,7 +178,7 @@ class JoplinServerClient implements SyncTarget {
 			// Guzzle drops Authorization on a redirect to another host, but not X-API-AUTH; and a
 			// 307 would send the login (with the password) along.
 			'allow_redirects' => false,
-		];
+		] + DownloadLimit::guzzleOptions();
 		if ($body !== null) {
 			$options['body'] = json_encode($body, JSON_THROW_ON_ERROR);
 			$options['headers']['Content-Type'] = 'application/json';

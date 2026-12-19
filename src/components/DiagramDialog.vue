@@ -5,7 +5,8 @@
 			<iframe ref="frame"
 				class="diagram-dialog__frame"
 				:src="frameUrl"
-				:title="t('Diagram editor')" />
+				:title="t('Diagram editor')"
+				sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads allow-modals" />
 			<div v-if="busy" class="diagram-dialog__busy">
 				<NcLoadingIcon :size="44" />
 				<span>{{ busy }}</span>

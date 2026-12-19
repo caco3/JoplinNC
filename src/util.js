@@ -4,7 +4,14 @@ import { getCanonicalLocale, translate } from '@nextcloud/l10n'
 /** Dates follow the Nextcloud user's language, not the browser's. */
 const LOCALE = getCanonicalLocale()
 
-export const t = (text, vars) => translate('joplinnc', text, vars)
+/**
+ * Translated text. Placeholder values are not HTML-escaped: the result only ever goes into text
+ * (Vue's {{ }}, alert, confirm), which escapes it once more ("A & B" would show as "A &amp; B").
+ */
+export const t = (text, vars) => translate('joplinnc', text, vars, undefined, { escape: false })
+
+/** Joplin item ids: 32 hex characters. */
+export const ITEM_ID_RE = /^[0-9a-f]{32}$/
 
 export function formatDate(ms) {
 	if (!ms) return ''

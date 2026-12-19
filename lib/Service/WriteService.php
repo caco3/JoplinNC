@@ -111,7 +111,7 @@ class WriteService {
 			if ($remoteChanged && $this->changesText($changes)
 				&& ($mine['title'] !== $remote['title'] || $mine['body'] !== $remote['body'])) {
 				$conflictId = $this->uploadConflictCopy($userId, $c, $mine);
-				$this->items->upsert($userId, $remote);
+				$this->storeLocal($userId, $remote);
 				return ['id' => $noteId, 'conflictId' => $conflictId];
 			}
 
@@ -421,7 +421,7 @@ class WriteService {
 			throw new WriteException('An item cannot be changed (encrypted or unexpected type).', 409);
 		}
 		if ((int)($item['deleted_time'] ?? 0) === $deletedTime || ($deletedTime > 0 && (int)($item['deleted_time'] ?? 0) > 0)) {
-			$this->items->upsert($userId, $item);
+			$this->storeLocal($userId, $item);
 			return;
 		}
 		$now = max($this->now(), (int)$item['updated_time'] + 1);
@@ -543,11 +543,19 @@ class WriteService {
 				throw new WriteException('Internal error: the note could not be encrypted for Joplin.', 500);
 			}
 			$this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->putItemContent($item['id'] . '.md', $this->serializer->serialize($outer)));
-			$this->items->upsert($userId, $item, ItemRepository::SEALED);
+			$this->storeLocal($userId, $item);
 			return;
 		}
 		$this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->putItemContent($item['id'] . '.md', $content));
-		$this->items->upsert($userId, $item);
+		$this->storeLocal($userId, $item);
+	}
+
+	/**
+	 * Stores an item read from or written to the sync target. With end-to-end encryption it is the
+	 * decrypted item: it must be sealed, never kept as plain text in the database.
+	 */
+	private function storeLocal(string $userId, array $item): void {
+		$this->items->upsert($userId, $item, ($this->encrypted[$userId] ?? false) ? ItemRepository::SEALED : ItemRepository::PLAIN);
 	}
 
 	/** Parses an item read from the sync target, decrypting it when it is encrypted. */

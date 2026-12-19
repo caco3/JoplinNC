@@ -24,6 +24,7 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\UseSession;
+use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\Http\Client\IClientService;
 use OCP\IRequest;
@@ -63,8 +64,11 @@ class ConnectionController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[UseSession]
+	// Each call logs in to the given server: not a way to try passwords against other servers.
+	#[UserRateLimit(limit: 20, period: 600)]
 	#[FrontpageRoute(verb: 'POST', url: '/api/connection')]
-	public function save(string $serverUrl = '', string $email = '', string $password = '', string $target = SyncTarget::KIND_JOPLIN_SERVER): JSONResponse {
+	public function save(string $serverUrl = '', string $email = '', #[\SensitiveParameter] string $password = '', string $target = SyncTarget::KIND_JOPLIN_SERVER): JSONResponse {
 		$userId = $this->userId();
 		$kind = CredentialStore::kind($target);
 		$webdav = $kind === SyncTarget::KIND_WEBDAV;
@@ -98,7 +102,8 @@ class ConnectionController extends Controller {
 			return new JSONResponse(['error' => 'Please enter the password.'], Http::STATUS_BAD_REQUEST);
 		}
 		if (!$sameTarget && $this->credentials->isConfigured($userId)) {
-			// Another sync target: the cached notes belong to the old one.
+			// Another sync target: the cached notes and the unlocked keys belong to the old one.
+			$this->e2ee->lock();
 			$this->sync->reset($userId);
 		}
 		$this->credentials->save($userId, $serverUrl, $email, $password, $kind);
@@ -130,6 +135,7 @@ class ConnectionController extends Controller {
 	 * Read-only: nothing is written to Joplin Server.
 	 */
 	#[NoAdminRequired]
+	#[UserRateLimit(limit: 20, period: 600)]
 	#[FrontpageRoute(verb: 'POST', url: '/api/connection/test')]
 	public function test(): JSONResponse {
 		$userId = $this->userId();

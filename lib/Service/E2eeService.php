@@ -114,7 +114,7 @@ class E2eeService {
 	 * Unlocks the master keys with the master password, for this session.
 	 * @throws JoplinCryptoException wrong password, unsupported key, …
 	 */
-	public function unlock(string $userId, string $password): void {
+	public function unlock(string $userId, #[\SensitiveParameter] string $password): void {
 		try {
 			$client = $this->clients->forUser($userId);
 			$this->rememberInfo($userId, $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getInfo()));

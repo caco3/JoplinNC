@@ -509,7 +509,7 @@ async function remoteSnapshot(cfg) {
 function plainTextInDatabase() {
 	return compose('exec', '-T', '-u', 'www-data', 'nextcloud', 'php', '-r',
 		'$db = new PDO("sqlite:/var/www/html/data/nextcloud.db"); $n = 0;'
-		+ 'foreach ($db->query("select title||coalesce(body,\'\')||coalesce(meta,\'\') from oc_joplinnc_items") as $r) foreach (["Green tea","Hello from JoplinNC","Changed in Joplin","Test Notebook","mountains.png"] as $w) $n += substr_count($r[0], $w);'
+		+ 'foreach ($db->query("select title||coalesce(body,\'\')||coalesce(meta,\'\') from oc_joplinnc_items") as $r) foreach (["Green tea","Hello from JoplinNC","Changed in Joplin","Test Notebook","mountains.png","Joplin version","JoplinNC version"] as $w) $n += substr_count($r[0], $w);'
 		+ 'echo $n;').trim()
 }
 

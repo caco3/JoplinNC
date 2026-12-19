@@ -38,7 +38,7 @@ class E2eeController extends Controller {
 	#[UseSession]
 	#[BruteForceProtection(action: 'joplinnc_unlock')]
 	#[FrontpageRoute(verb: 'POST', url: '/api/e2ee/unlock')]
-	public function unlock(string $password = ''): JSONResponse {
+	public function unlock(#[\SensitiveParameter] string $password = ''): JSONResponse {
 		$userId = (string)$this->userSession->getUser()?->getUID();
 		try {
 			$this->e2ee->unlock($userId, $password);

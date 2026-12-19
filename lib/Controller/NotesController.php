@@ -205,17 +205,20 @@ class NotesController extends Controller {
 		$name = $this->downloadName($this->items->field($row, 'title'), (string)$row['file_extension'] ?: (string)($meta['file_extension'] ?? ''), $id);
 		// Only show inline what browsers can display safely; everything else is downloaded.
 		// The type comes from the synced item, i.e. from whoever can write to the sync target.
-		$inline = !$download && preg_match('#^(image/(png|jpe?g|gif|webp|avif|bmp)|application/pdf|audio/[a-z0-9.+-]+|video/[a-z0-9.+-]+)$#', $mime);
+		$inline = !$download && preg_match('#^(image/(png|jpe?g|gif|webp|avif|bmp)|application/pdf|audio/[a-z0-9.+-]+|video/[a-z0-9.+-]+)$#D', $mime);
 		// Media keep their type (an SVG diagram needs it to show in <img>, where it cannot run scripts);
 		// anything else is sent as octet-stream: with nosniff, no page can load it as script or style.
-		$media = preg_match('#^((image|audio|video)/[a-z0-9.+-]+|application/pdf)$#', $mime);
+		$media = preg_match('#^((image|audio|video)/[a-z0-9.+-]+|application/pdf)$#D', $mime);
 		$response = new DataDisplayResponse($content, Http::STATUS_OK, [
 			'Content-Type' => $media ? $mime : 'application/octet-stream',
 			'X-Content-Type-Options' => 'nosniff',
 			'Cache-Control' => 'private, no-store',
 		]);
 		// After the constructor: it sets "inline; filename=""" itself, over a header passed to it.
-		$response->addHeader('Content-Disposition', ($inline ? 'inline' : 'attachment') . '; filename="' . addcslashes($name, '"\\') . '"');
+		// $name has no control characters: PHP drops a header with a line break, and without this one
+		// the browser would show any file inline.
+		$response->addHeader('Content-Disposition', ($inline ? 'inline' : 'attachment') . '; filename="'
+			. addcslashes(preg_replace('/[^\x20-\x7e]/', '_', $name), '"\\') . '"; filename*=UTF-8\'\'' . rawurlencode($name));
 		return $response;
 	}
 
@@ -265,9 +268,13 @@ class NotesController extends Controller {
 	}
 
 	private function downloadName(string $title, string $ext, string $id): string {
-		$name = trim(preg_replace('/[\x00-\x1f\/\\\\:*?"<>|]+/', '_', $title) ?? '');
+		$name = trim(preg_replace('/[\x00-\x1f\x7f\/\\\\:*?"<>|]+/u', '_', $title) ?? '');
 		if ($name === '') {
 			$name = $id;
+		}
+		// The extension comes from the sync target like the title: only letters and digits.
+		if (!preg_match('/^[A-Za-z0-9]{1,10}$/D', $ext)) {
+			$ext = '';
 		}
 		if ($ext !== '' && !str_ends_with(strtolower($name), '.' . strtolower($ext))) {
 			$name .= '.' . $ext;

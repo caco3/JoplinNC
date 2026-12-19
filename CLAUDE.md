@@ -36,7 +36,11 @@ desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPD
 - App Store: keep `appinfo/info.xml` valid against the schema (CI checks it), add a `## <version>`
   entry to `CHANGELOG.md` for every release (docs/APPSTORE.md). README screenshots come from
   `tests/integration/screenshots.sh` (invented notes in `tests/integration/seed/Demo`).
-- Never send credentials or session ids to the browser; store them via `CredentialStore` (ICrypto).
+- Never send credentials or session ids to the browser; store them via `CredentialStore` (ICrypto); mark password
+  parameters `#[\SensitiveParameter]`.
+- Everything read from a sync target is untrusted (any user picks the server; share partners write to it):
+  downloads are capped by `DownloadLimit`, ids/extensions/mime types are validated before they reach paths or headers.
+- With E2EE, items stored by WriteService go through `storeLocal()` (sealed), never plain `upsert()`.
 - No browser-side storage of notes (public-PC use case); API responses with notes: `Cache-Control: no-store`.
 - Target Nextcloud 33–35, PHP 8.2 (dev server runs PHP 8.3 on FreeBSD with NFS home and
   512 MB memory limit for `occ`: always `php -d memory_limit=512M occ …`).

@@ -29,8 +29,12 @@ use Psr\Log\LoggerInterface;
  */
 class SyncService {
 	private const LOCK_PREFIX = 'joplinnc/sync/';
-	/** Raise to read all items again once after an update (see rescanIfOutdated()). */
-	private const SCAN_VERSION = 2;
+	/**
+	 * Raise to read all items again once after an update (see rescanIfOutdated()).
+	 * 3: up to 0.11.0, a write conflict with end-to-end encryption could store the decrypted note as
+	 * plain text; reading it again stores it sealed.
+	 */
+	private const SCAN_VERSION = 3;
 	/**
 	 * Changed by reset() and by E2EE re-keying. A sync that is running at that moment (the
 	 * background job can run for minutes) notices it before its next write and stops.

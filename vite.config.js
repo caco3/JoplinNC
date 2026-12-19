@@ -7,6 +7,12 @@ export default createAppConfig({
 	admin: 'src/admin.js',
 }, {
 	inlineCSS: true,
+	// No Node crypto in the browser: its polyfill (crypto-browserify) brings elliptic, which has an
+	// unfixed advisory (GHSA-848j-6mx2-7j84). Nothing of JoplinNC's needs it; a later import would fail the build.
+	nodePolyfills: {
+		protocolImports: true,
+		exclude: ['crypto'],
+	},
 	// Joplin's renderer is CommonJS and references a few Node globals.
 	config: {
 		plugins: [lazyRenderer()],

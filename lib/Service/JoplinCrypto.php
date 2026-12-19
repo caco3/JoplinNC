@@ -33,8 +33,8 @@ class JoplinCrypto {
 	public const SJCL1B = 7;
 	public const KEY_V1 = 8;
 	public const FILE_V1 = 9;
-	/** Joplin's SJCL methods use 101 to 10,000 iterations; far above that is a crafted item. */
-	private const SJCL_MAX_ITER = 1_000_000;
+	/** Joplin's SJCL methods use 101 to 10,000 iterations; far above that is a crafted item (each costs CPU time). */
+	private const SJCL_MAX_ITER = 100_000;
 	public const STRING_V1 = 10;
 	public const STRING_KEY_V1 = 11;
 
@@ -57,7 +57,7 @@ class JoplinCrypto {
 	 * @param array{encryption_method: int|string, content: string, checksum?: string} $masterKey
 	 * @throws JoplinCryptoException wrongPassword / unsupported
 	 */
-	public function decryptMasterKey(array $masterKey, string $password): string {
+	public function decryptMasterKey(array $masterKey, #[\SensitiveParameter] string $password): string {
 		$method = (int)$masterKey['encryption_method'];
 		$content = (string)$masterKey['content'];
 		try {
@@ -187,7 +187,7 @@ class JoplinCrypto {
 		return $key;
 	}
 
-	private function gcmDecrypt(string $password, string $json, int $iterations, string $aad): string {
+	private function gcmDecrypt(#[\SensitiveParameter] string $password, string $json, int $iterations, string $aad): string {
 		$p = json_decode($json, true);
 		if (!is_array($p) || !isset($p['salt'], $p['iv'], $p['ct'])) {
 			throw new JoplinCryptoException('Invalid encrypted block', 'invalid');
@@ -220,7 +220,7 @@ class JoplinCrypto {
 	}
 
 	/** sjcl.json.decrypt() for AES-CCM; returns the plain bytes. */
-	private function sjclDecrypt(string $password, string $json): string {
+	private function sjclDecrypt(#[\SensitiveParameter] string $password, string $json): string {
 		$p = json_decode($json, true);
 		if (!is_array($p) || ($p['mode'] ?? 'ccm') !== 'ccm' || ($p['cipher'] ?? 'aes') !== 'aes') {
 			throw new JoplinCryptoException('Unsupported SJCL data (only AES-CCM is supported)', 'unsupported');

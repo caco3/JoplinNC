@@ -4,6 +4,25 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## 0.11.1 – 2026-12-19
+
+### Security
+- With end-to-end encryption, a note that ran into a write conflict (or was restored or moved to the trash a second time) could stay in the database as plain text. It is now stored sealed like every other note; existing rows are read again once after the update.
+- Attachments: a crafted file extension from the sync target could remove the `Content-Disposition` header, so that an SVG was shown as a page of this Nextcloud. Extensions are now letters and digits only, file names never contain control characters.
+- Downloads from the sync target are limited to 250 MB per item, so a server that sends gigabytes cannot stop the background sync of all users.
+- Saving and testing a connection is limited to 20 times in 10 minutes per user (each test logs in to the given server).
+- Changing the sync target locks the notes: the unlocked keys belonged to the old one.
+- Passwords are marked as sensitive parameters, so they never appear in stack traces.
+- SJCL-encrypted items with more than 100,000 key iterations are refused (Joplin uses at most 10,000).
+- The draw.io editor runs in a sandboxed frame: it can no longer navigate the JoplinNC page.
+- Links in notes: a `data-resource-id` that is not a Joplin id no longer sends a request; ticking a checkbox written in raw HTML no longer ticks a Markdown task.
+- Build: Node's `crypto` is never polyfilled into the browser bundle (Dependabot alert for `elliptic`; it was not in the bundle before either).
+
+### Fixed
+- Names and messages with `&`, `<` or `"` were shown HTML-escaped (`A &amp; B`).
+- English is shown for users set to British English instead of the browser's language.
+- Server error texts that contain `%` are shown unchanged instead of being taken for a format string.
+
 ## 0.11.0 – 2026-12-19
 
 ### Changed
