@@ -60,7 +60,6 @@ OC.L10N.register(
 		"Enter your Joplin master password to read and edit them. It is kept only for this session and forgotten when you log out or lock.": "Gib dein Joplin-Master-Passwort ein, um sie zu lesen und zu bearbeiten. Es wird nur für diese Sitzung behalten und beim Abmelden oder Sperren vergessen.",
 		"Folder in my files": "Ordner in meinen Dateien",
 		"Folder of the Joplin sync data in your files": "Ordner mit den Joplin-Synchronisationsdaten in deinen Dateien",
-		"For Joplin apps that sync to this Nextcloud (Synchronisation → Nextcloud): JoplinNC reads the sync folder directly from your files. No password needed, and faster than WebDAV.": "Für Joplin-Apps, die mit dieser Nextcloud synchronisieren (Synchronisation → Nextcloud): JoplinNC liest den Synchronisationsordner direkt aus deinen Dateien. Kein Passwort nötig und schneller als WebDAV.",
 		"Insert a draw.io diagram, or edit the one on the cursor line": "draw.io-Diagramm einfügen oder das auf der Zeile des Cursors bearbeiten",
 		"Insert a link to another note": "Link auf eine andere Notiz einfügen",
 		"Internal error: the note could not be encoded for Joplin.": "Interner Fehler: Die Notiz konnte nicht für Joplin kodiert werden.",
@@ -215,6 +214,9 @@ OC.L10N.register(
 		"With two-factor authentication, use an app password (Settings → Security).": "Verwende bei Zwei-Faktor-Authentifizierung ein App-Passwort (Einstellungen → Sicherheit).",
 		"Write your note in Markdown…": "Schreibe deine Notiz in Markdown …",
 		"Wrong master password.": "Falsches Master-Passwort.",
+		"Your Joplin Server, self-hosted or from a provider. You need its address, your e-mail and your password.": "Dein Joplin Server, selbst betrieben oder von einem Anbieter. Du brauchst seine Adresse, deine E-Mail-Adresse und dein Passwort.",
+		"Your Joplin apps sync to a WebDAV folder, on any WebDAV server or another Nextcloud. You need the folder's WebDAV address, your user name and your password.": "Deine Joplin-Apps synchronisieren mit einem WebDAV-Ordner, auf einem beliebigen WebDAV-Server oder einer anderen Nextcloud. Du brauchst die WebDAV-Adresse des Ordners, deinen Benutzernamen und dein Passwort.",
+		"Your Joplin apps sync to a folder in this Nextcloud (Synchronisation → Nextcloud). JoplinNC reads it directly from your files: no password, and faster than WebDAV.": "Deine Joplin-Apps synchronisieren mit einem Ordner in dieser Nextcloud (Synchronisation → Nextcloud). JoplinNC liest ihn direkt aus deinen Dateien: kein Passwort nötig und schneller als WebDAV.",
 		"Your notes are end-to-end encrypted": "Deine Notizen sind Ende-zu-Ende-verschlüsselt",
 		"Your notes are end-to-end encrypted. Unlock them with your master password first.": "Deine Notizen sind Ende-zu-Ende-verschlüsselt. Entsperre sie zuerst mit deinem Master-Passwort.",
 		"_Linked from {n} note_::_Linked from {n} notes_": [

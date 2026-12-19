@@ -8,30 +8,21 @@
 			<p class="connection__hint">
 				{{ t('JoplinNC syncs your notes on this Nextcloud server, from the place your Joplin apps sync to. Your password is stored encrypted and never sent to the browser.') }}
 			</p>
+			<!-- The three sync targets, one below the other, each with what it needs. -->
 			<div class="connection__targets" role="radiogroup" :aria-label="t('Sync target')">
-				<NcCheckboxRadioSwitch v-model="target"
-					value="joplinserver"
+				<NcCheckboxRadioSwitch v-for="option in targets"
+					:key="option.value"
+					v-model="target"
+					:value="option.value"
 					type="radio"
 					name="joplinnc-target">
-					{{ t('Joplin Server') }}
-				</NcCheckboxRadioSwitch>
-				<NcCheckboxRadioSwitch v-model="target"
-					value="webdav"
-					type="radio"
-					name="joplinnc-target">
-					{{ t('WebDAV / Nextcloud') }}
-				</NcCheckboxRadioSwitch>
-				<NcCheckboxRadioSwitch v-model="target"
-					value="folder"
-					type="radio"
-					name="joplinnc-target">
-					{{ t('Folder in my files') }}
+					<span class="connection__target">
+						<span class="connection__target-name">{{ option.name }}</span>
+						<span class="connection__target-text">{{ option.text }}</span>
+					</span>
 				</NcCheckboxRadioSwitch>
 			</div>
 			<template v-if="target === 'folder'">
-				<p class="connection__hint">
-					{{ t('For Joplin apps that sync to this Nextcloud (Synchronisation → Nextcloud): JoplinNC reads the sync folder directly from your files. No password needed, and faster than WebDAV.') }}
-				</p>
 				<NcTextField v-model="serverUrl"
 					:label="t('Folder of the Joplin sync data in your files')"
 					placeholder="/Joplin"
@@ -123,6 +114,14 @@ export default {
 		return { target: 'joplinserver', serverUrl: '', email: '', password: '', configured: false, busy: false, error: '', result: null, loading: false }
 	},
 	computed: {
+		/** The sync targets with what each one needs. */
+		targets() {
+			return [
+				{ value: 'joplinserver', name: t('Joplin Server'), text: t('Your Joplin Server, self-hosted or from a provider. You need its address, your e-mail and your password.') },
+				{ value: 'webdav', name: t('WebDAV / Nextcloud'), text: t('Your Joplin apps sync to a WebDAV folder, on any WebDAV server or another Nextcloud. You need the folder\'s WebDAV address, your user name and your password.') },
+				{ value: 'folder', name: t('Folder in my files'), text: t('Your Joplin apps sync to a folder in this Nextcloud (Synchronisation → Nextcloud). JoplinNC reads it directly from your files: no password, and faster than WebDAV.') },
+			]
+		},
 		/** True for an unencrypted http:// address. */
 		insecure() {
 			return this.target !== 'folder' && /^\s*http:\/\//i.test(this.serverUrl)
@@ -208,8 +207,13 @@ export default {
 </script>
 
 <style scoped>
-.connection { display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px; }
+/* The dialog is 600 px wide (NcDialog size "normal") and keeps its height when switching the sync target
+   (the tallest one is about 690 px); the buttons stay in the same place. */
+.connection { display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px; min-height: min(690px, 80vh); }
 .connection__hint { color: var(--color-text-maxcontrast); }
-.connection__buttons { display: flex; gap: 8px; flex-wrap: wrap; }
-.connection__targets { display: flex; gap: 16px; flex-wrap: wrap; }
+.connection__buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+.connection__targets { display: flex; flex-direction: column; gap: 4px; }
+.connection__target { display: flex; flex-direction: column; padding: 2px 0; }
+.connection__target-name { font-weight: bold; }
+.connection__target-text { color: var(--color-text-maxcontrast); }
 </style>

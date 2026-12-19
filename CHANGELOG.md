@@ -6,6 +6,7 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ### Changed
 - The apps menu shows the full name JoplinNC instead of "Joplin".
+- Connection dialog: the three sync targets are listed one below the other, each with a short explanation of what it is and what it needs; the dialog keeps its size (600 × 690 px) when switching between them.
 - README: how to install and update the app (`occ upgrade` after replacing the files).
 
 ### Changed
