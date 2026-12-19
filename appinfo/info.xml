@@ -61,7 +61,7 @@ Nicht mit dem Joplin-Projekt oder der Nextcloud GmbH verbunden. Mit Unterstützu
     </settings>
     <navigations>
         <navigation>
-            <name>Joplin</name>
+            <name>JoplinNC</name>
             <route>joplinnc.page.index</route>
             <icon>app.svg</icon>
             <order>52</order>
