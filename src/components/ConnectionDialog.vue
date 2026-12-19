@@ -9,19 +9,28 @@
 				{{ t('JoplinNC syncs your notes on this Nextcloud server, from the place your Joplin apps sync to. Your password is stored encrypted and never sent to the browser.') }}
 			</p>
 			<!-- The three sync targets, one below the other, each with what it needs. -->
-			<div class="connection__targets" role="radiogroup" :aria-label="t('Sync target')">
-				<NcCheckboxRadioSwitch v-for="option in targets"
-					:key="option.value"
-					v-model="target"
-					:value="option.value"
-					type="radio"
-					name="joplinnc-target">
-					<span class="connection__target">
-						<span class="connection__target-name">{{ option.name }}</span>
-						<span class="connection__target-text">{{ option.text }}</span>
-					</span>
-				</NcCheckboxRadioSwitch>
-			</div>
+			<section class="connection__targets" aria-labelledby="joplinnc-target-title">
+				<h3 id="joplinnc-target-title" class="connection__title">
+					{{ t('Sync target') }}
+				</h3>
+				<div role="radiogroup" :aria-label="t('Sync target')">
+					<NcCheckboxRadioSwitch v-for="option in targets"
+						:key="option.value"
+						v-model="target"
+						:value="option.value"
+						:disabled="targetLocked"
+						type="radio"
+						name="joplinnc-target">
+						<span class="connection__target">
+							<span class="connection__target-name">{{ option.name }}</span>
+							<span class="connection__target-text">{{ option.text }}</span>
+						</span>
+					</NcCheckboxRadioSwitch>
+				</div>
+				<p v-if="targetLocked" class="connection__hint">
+					{{ t('To use another kind of sync target, disconnect first. This deletes the notes JoplinNC stored in Nextcloud, nothing on the sync target.') }}
+				</p>
+			</section>
 			<template v-if="target === 'folder'">
 				<NcTextField v-model="serverUrl"
 					:label="t('Folder of the Joplin sync data in your files')"
@@ -111,7 +120,7 @@ export default {
 	},
 	emits: ['update:open', 'changed'],
 	data() {
-		return { target: 'joplinserver', serverUrl: '', email: '', password: '', configured: false, busy: false, error: '', result: null, loading: false }
+		return { target: 'joplinserver', serverUrl: '', email: '', password: '', configured: false, targetLocked: false, busy: false, error: '', result: null, loading: false }
 	},
 	computed: {
 		/** The sync targets with what each one needs. */
@@ -153,6 +162,7 @@ export default {
 				this.serverUrl = conn.serverUrl
 				this.email = conn.email
 				this.configured = conn.configured
+				this.targetLocked = !!conn.targetLocked
 				await this.$nextTick()
 				this.loading = false
 			},
@@ -198,6 +208,7 @@ export default {
 			}
 			await api.deleteConnection()
 			this.configured = false
+			this.targetLocked = false
 			this.serverUrl = ''
 			this.email = ''
 			this.$emit('changed')
@@ -212,7 +223,15 @@ export default {
 .connection { display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px; min-height: min(690px, 80vh); }
 .connection__hint { color: var(--color-text-maxcontrast); }
 .connection__buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
-.connection__targets { display: flex; flex-direction: column; gap: 4px; }
+.connection__targets {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 8px 0;
+	border-top: 1px solid var(--color-border);
+	border-bottom: 1px solid var(--color-border);
+}
+.connection__title { margin: 0 0 4px; font-size: 1em; font-weight: bold; }
 .connection__target { display: flex; flex-direction: column; padding: 2px 0; }
 .connection__target-name { font-weight: bold; }
 .connection__target-text { color: var(--color-text-maxcontrast); }

@@ -195,6 +195,13 @@ async function run(target) {
 	check('connect (connection test passes)', conn.ok, JSON.stringify(conn))
 	let sync = await nc.syncAll()
 	check('first sync completes without error', sync.result?.done && !sync.result.error, JSON.stringify(sync.result))
+	// After the first sync the kind of target is fixed: another one needs a disconnect first.
+	const other = cfg.target === 'folder'
+		? { target: 'joplinserver', serverUrl: 'http://joplin:22300', email: 'admin@localhost', password: 'x' }
+		: { target: 'folder', serverUrl: '/Joplin', email: '', password: '' }
+	const switched = await nc.post('/api/connection', other)
+	const after = await nc.get('/api/connection')
+	check('another kind of sync target is refused until disconnecting', switched.httpStatus === 409 && after.targetLocked === true && after.target === cfg.target, `${switched.httpStatus} ${JSON.stringify(after)}`)
 
 	if (cfg.e2ee) {
 		check('encrypted target detected, notes locked', sync.e2ee?.enabled && !sync.e2ee.unlocked && sync.e2ee.pending > 0, JSON.stringify(sync.e2ee))

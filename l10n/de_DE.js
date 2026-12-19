@@ -194,6 +194,8 @@ OC.L10N.register(
 		"This version cannot be rebuilt from the history.": "Diese Version kann aus dem Verlauf nicht wiederhergestellt werden.",
 		"This version is encrypted and cannot be shown.": "Diese Version ist verschlüsselt und kann nicht angezeigt werden.",
 		"Title": "Titel",
+		"To use another kind of sync target, disconnect first.": "Für eine andere Art von Synchronisationsziel trennen Sie zuerst die Verbindung.",
+		"To use another kind of sync target, disconnect first. This deletes the notes JoplinNC stored in Nextcloud, nothing on the sync target.": "Für eine andere Art von Synchronisationsziel trennen Sie zuerst die Verbindung. Dabei werden die Notizen gelöscht, die JoplinNC in Nextcloud gespeichert hat, nichts am Synchronisationsziel.",
 		"Trash": "Papierkorb",
 		"Try again": "Erneut versuchen",
 		"Unexpected answer from Joplin Server (not JSON). Is the URL correct?": "Unerwartete Antwort vom Joplin Server (kein JSON). Stimmt die Adresse?",

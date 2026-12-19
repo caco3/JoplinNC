@@ -60,7 +60,14 @@ class ConnectionController extends Controller {
 			'target' => $this->credentials->getKind($userId),
 			'serverUrl' => $this->credentials->getServerUrl($userId),
 			'email' => $this->credentials->getEmail($userId),
+			// Once notes were synced, the kind of target is fixed until the user disconnects.
+			'targetLocked' => $this->targetLocked($userId),
 		]);
+	}
+
+	/** True when notes were synced from the configured target: another kind needs a disconnect first. */
+	private function targetLocked(string $userId): bool {
+		return $this->credentials->isConfigured($userId) && $this->sync->state($userId)['initialized'];
 	}
 
 	#[NoAdminRequired]
@@ -93,6 +100,10 @@ class ConnectionController extends Controller {
 			if (trim($email) === '') {
 				return new JSONResponse(['error' => $webdav ? 'Please enter your WebDAV user name.' : 'Please enter your Joplin Server e-mail address.'], Http::STATUS_BAD_REQUEST);
 			}
+		}
+		if ($this->targetLocked($userId) && $this->credentials->getKind($userId) !== $kind) {
+			// Switching would delete the synced notes: that is what "Disconnect" is for, and it asks first.
+			return new JSONResponse(['error' => 'To use another kind of sync target, disconnect first.'], Http::STATUS_CONFLICT);
 		}
 		// Another account on the same server is another sync target too (its own notes and cursor).
 		$sameTarget = $this->credentials->getKind($userId) === $kind
