@@ -39,8 +39,12 @@ export function markDiagrams(doc, label) {
 		img.title = label
 		img.style.cursor = 'pointer'
 		img.style.outlineOffset = '4px'
-		img.addEventListener('mouseenter', () => { img.style.outline = '2px dashed currentColor' })
-		img.addEventListener('mouseleave', () => { img.style.outline = '' })
+		img.addEventListener('mouseenter', () => {
+			img.style.outline = '2px dashed currentColor'
+		})
+		img.addEventListener('mouseleave', () => {
+			img.style.outline = ''
+		})
 	}
 }
 

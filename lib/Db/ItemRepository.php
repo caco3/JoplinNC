@@ -57,11 +57,14 @@ class ItemRepository {
 		return preg_replace_callback('/[\x{10000}-\x{10FFFF}]/u', fn ($m) => self::ESC . strtoupper(dechex(mb_ord($m[0], 'UTF-8'))) . ';', $text) ?? $text;
 	}
 
-	public function dec(?string $text): string {
+	/**
+	 * Reverses enc(). A sealed value (decrypted end-to-end encrypted content) is opened only
+	 * while unlocked and only with the item and column it was sealed for, see field().
+	 */
+	public function dec(?string $text, string $context = ''): string {
 		$text = (string)$text;
 		if (E2eeSession::isSealed($text)) {
-			// Decrypted end-to-end encrypted content: readable only while unlocked.
-			return $this->dec($this->e2ee->open($text) ?? '');
+			return $this->dec($context === '' ? '' : ($this->e2ee->open($text, $context) ?? ''));
 		}
 		if (!$this->escape4Byte || !str_contains($text, self::ESC)) {
 			return $text;
@@ -69,9 +72,14 @@ class ItemRepository {
 		return preg_replace_callback('/\x{E000}([0-9A-F]{1,6});/u', fn ($m) => mb_chr((int)hexdec($m[1]), 'UTF-8'), $text) ?? $text;
 	}
 
+	/** A text column of a row (needs the row's item_id), decoded or opened. */
+	public function field(array $row, string $column): string {
+		return $this->dec($row[$column] ?? null, E2eeSession::context((string)($row['item_id'] ?? ''), $column));
+	}
+
 	/** Properties of a row (JSON in the meta column). */
 	public function meta(array $row): array {
-		$meta = json_decode($this->dec($row['meta'] ?? ''), true);
+		$meta = json_decode($this->field($row, 'meta'), true);
 		return is_array($meta) ? $meta : [];
 	}
 
@@ -116,17 +124,18 @@ class ItemRepository {
 		}
 		if ($e2ee === self::SEALED) {
 			// Sealed values are base64, so they are safe without utf8mb4 too.
-			$row['title'] = $this->e2ee->seal((string)($item['title'] ?? ''));
+			$seal = fn (string $value, string $column) => $this->e2ee->seal($value, E2eeSession::context((string)$item['id'], $column));
+			$row['title'] = $seal((string)($item['title'] ?? ''), 'title');
 			if (isset($item['body'])) {
-				$row['body'] = $this->e2ee->seal((string)$item['body']);
+				$row['body'] = $seal((string)$item['body'], 'body');
 			}
 			if ($isNote) {
-				$row['excerpt'] = $this->e2ee->seal($excerpt);
-				$row['links'] = $this->e2ee->seal($links);
+				$row['excerpt'] = $seal($excerpt, 'excerpt');
+				$row['links'] = $seal($links, 'links');
 			}
-			$row['meta'] = $this->e2ee->seal($row['meta']);
+			$row['meta'] = $seal($row['meta'], 'meta');
 			if (isset($row['mime'])) {
-				$row['mime'] = $this->e2ee->seal($row['mime']);
+				$row['mime'] = $seal($row['mime'], 'mime');
 			}
 			$row['file_extension'] = ''; // in meta; too short a column for a sealed value
 			$this->hasSealed[$userId] = true;
@@ -174,6 +183,20 @@ class ItemRepository {
 		return $value === false ? null : (int)$value;
 	}
 
+	/** @return array<string, int> every stored item of a user: id => Joplin's updated_time */
+	public function updatedTimes(string $userId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('item_id', 'updated_time')->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)));
+		$out = [];
+		$r = $qb->executeQuery();
+		while ($row = $r->fetch()) {
+			$out[(string)$row['item_id']] = (int)$row['updated_time'];
+		}
+		$r->closeCursor();
+		return $out;
+	}
+
 	public function delete(string $userId, string $itemId): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete(self::TABLE)
@@ -216,7 +239,7 @@ class ItemRepository {
 			$folders[] = [
 				'id' => $row['item_id'],
 				'parentId' => (string)$row['parent_id'],
-				'title' => $this->dec($row['title']),
+				'title' => $this->field($row, 'title'),
 				'icon' => $this->folderIcon((string)($meta['icon'] ?? '')),
 				'noteCount' => $counts[$row['item_id']] ?? 0,
 			];
@@ -232,7 +255,7 @@ class ItemRepository {
 		foreach ($this->select($userId, ItemParser::TYPE_TAG, ['item_id', 'title']) as $row) {
 			$n = $counts[$row['item_id']] ?? 0;
 			if ($n > 0) {
-				$tags[] = ['id' => $row['item_id'], 'title' => $this->dec($row['title']), 'noteCount' => $n];
+				$tags[] = ['id' => $row['item_id'], 'title' => $this->field($row, 'title'), 'noteCount' => $n];
 			}
 		}
 		usort($tags, fn ($a, $b) => strnatcasecmp($a['title'], $b['title']));
@@ -312,7 +335,7 @@ class ItemRepository {
 			$titles = [];
 			$r = $query(['item_id', 'title'])->executeQuery();
 			while ($row = $r->fetch()) {
-				$titles[(string)$row['item_id']] = $this->dec($row['title']);
+				$titles[(string)$row['item_id']] = $this->field($row, 'title');
 			}
 			$r->closeCursor();
 			uasort($titles, fn ($a, $b) => ($desc ? -1 : 1) * strnatcasecmp($a, $b));
@@ -335,9 +358,9 @@ class ItemRepository {
 		$missing = [];
 		$r = $qb->executeQuery();
 		while ($row = $r->fetch()) {
-			$title = $this->dec($row['title']);
+			$title = $this->field($row, 'title');
 			if ($searchInPhp) {
-				$body = $this->dec($row['body']);
+				$body = $this->field($row, 'body');
 				foreach ($words as $w) {
 					if (mb_stripos($title, $w) === false && mb_stripos($body, $w) === false) {
 						continue 2;
@@ -356,7 +379,7 @@ class ItemRepository {
 				'id' => $row['item_id'],
 				'parentId' => (string)$row['parent_id'],
 				'title' => $title,
-				'excerpt' => $row['excerpt'] === null ? '' : $this->dec($row['excerpt']),
+				'excerpt' => $row['excerpt'] === null ? '' : $this->field($row, 'excerpt'),
 				'createdTime' => (int)($meta['user_created_time'] ?? 0) ?: (int)$row['created_time'],
 				'updatedTime' => (int)$row['user_updated_time'] ?: (int)$row['updated_time'],
 				'deletedTime' => (int)$row['deleted_time'],
@@ -426,7 +449,7 @@ class ItemRepository {
 		if ($row === null || (int)$row['item_type'] !== ItemParser::TYPE_NOTE) {
 			return null;
 		}
-		$body = $this->dec($row['body']);
+		$body = $this->field($row, 'body');
 		$meta = $this->meta($row);
 		preg_match_all('/:\/([a-f0-9]{32})/i', $body, $m);
 		$ids = array_values(array_unique(array_map('strtolower', $m[1])));
@@ -444,14 +467,14 @@ class ItemRepository {
 				if ((int)$res['item_type'] === ItemParser::TYPE_RESOURCE) {
 					$resources[$res['item_id']] = [
 						'id' => $res['item_id'],
-						'title' => $this->dec($res['title']),
-						'mime' => $this->dec($res['mime']),
+						'title' => $this->field($res, 'title'),
+						'mime' => $this->field($res, 'mime'),
 						'fileExtension' => (string)$res['file_extension'] ?: (string)($this->meta($res)['file_extension'] ?? ''),
 						'size' => (int)$res['size'],
 						'updatedTime' => (int)$res['updated_time'],
 					];
 				} elseif ((int)$res['item_type'] === ItemParser::TYPE_NOTE) {
-					$linkedNotes[$res['item_id']] = ['id' => $res['item_id'], 'title' => $this->dec($res['title'])];
+					$linkedNotes[$res['item_id']] = ['id' => $res['item_id'], 'title' => $this->field($res, 'title')];
 				}
 			}
 			$r->closeCursor();
@@ -460,7 +483,7 @@ class ItemRepository {
 		return [
 			'id' => $row['item_id'],
 			'parentId' => (string)$row['parent_id'],
-			'title' => $this->dec($row['title']),
+			'title' => $this->field($row, 'title'),
 			'body' => $body,
 			'markupLanguage' => (int)$row['markup_language'],
 			'createdTime' => (int)($meta['user_created_time'] ?? 0) ?: (int)$row['created_time'],
@@ -512,9 +535,9 @@ class ItemRepository {
 		$filled = $missing === [] ? [] : $this->backfill($userId, array_values($missing));
 		$out = [];
 		foreach ($rows as $row) {
-			$links = $row['links'] === null ? ($filled[$row['item_id']]['links'] ?? '') : $this->dec($row['links']);
+			$links = $row['links'] === null ? ($filled[$row['item_id']]['links'] ?? '') : $this->field($row, 'links');
 			if (str_contains($links, ' ' . $noteId . ' ')) {
-				$out[] = ['id' => $row['item_id'], 'title' => $this->dec($row['title'])];
+				$out[] = ['id' => $row['item_id'], 'title' => $this->field($row, 'title')];
 				if (count($out) >= 100) {
 					break;
 				}
@@ -537,17 +560,18 @@ class ItemRepository {
 				->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
 				->andWhere($qb->expr()->in('item_id', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_STR_ARRAY)));
 			foreach ($qb->executeQuery()->fetchAll() as $row) {
-				$body = $this->dec($row['body']);
+				$body = $this->field($row, 'body');
 				$values = ['excerpt' => self::excerpt($body), 'links' => self::links($body)];
 				$out[(string)$row['item_id']] = $values;
 				$sealed = (int)$row['e2ee'] === self::SEALED;
 				if ($sealed && !$this->e2ee->isUnlocked($userId)) {
 					continue;
 				}
+				$context = fn (string $column) => E2eeSession::context((string)$row['item_id'], $column);
 				$update = $this->db->getQueryBuilder();
 				$update->update(self::TABLE)
-					->set('excerpt', $update->createNamedParameter($sealed ? $this->e2ee->seal($values['excerpt']) : $this->enc($values['excerpt'])))
-					->set('links', $update->createNamedParameter($sealed ? $this->e2ee->seal($values['links']) : $values['links']))
+					->set('excerpt', $update->createNamedParameter($sealed ? $this->e2ee->seal($values['excerpt'], $context('excerpt')) : $this->enc($values['excerpt'])))
+					->set('links', $update->createNamedParameter($sealed ? $this->e2ee->seal($values['links'], $context('links')) : $values['links']))
 					->where($update->expr()->eq('user_id', $update->createNamedParameter($userId)))
 					->andWhere($update->expr()->eq('item_id', $update->createNamedParameter((string)$row['item_id'])));
 				$update->executeStatement();
@@ -570,7 +594,7 @@ class ItemRepository {
 	public function allTags(string $userId): array {
 		$tags = [];
 		foreach ($this->select($userId, ItemParser::TYPE_TAG, ['item_id', 'title']) as $row) {
-			$tags[] = ['id' => $row['item_id'], 'title' => $this->dec($row['title'])];
+			$tags[] = ['id' => $row['item_id'], 'title' => $this->field($row, 'title')];
 		}
 		usort($tags, fn ($a, $b) => strnatcasecmp($a['title'], $b['title']));
 		return $tags;
@@ -581,12 +605,12 @@ class ItemRepository {
 		$want = mb_strtolower(trim($title));
 		$found = null;
 		foreach ($this->select($userId, ItemParser::TYPE_TAG, ['item_id', 'title', 'created_time']) as $row) {
-			if (mb_strtolower(trim($this->dec($row['title']))) === $want
+			if (mb_strtolower(trim($this->field($row, 'title'))) === $want
 				&& ($found === null || (int)$row['created_time'] < (int)$found['created_time'])) {
 				$found = $row;
 			}
 		}
-		return $found === null ? null : ['id' => $found['item_id'], 'title' => $this->dec($found['title'])];
+		return $found === null ? null : ['id' => $found['item_id'], 'title' => $this->field($found, 'title')];
 	}
 
 	/** @return list<string> ids of the note-tag links of a note (optionally only for one tag) */
@@ -637,7 +661,7 @@ class ItemRepository {
 		$out = [];
 		$r = $qb->executeQuery();
 		while ($row = $r->fetch()) {
-			$out[] = ['id' => $row['item_id'], 'parentId' => (string)$row['parent_id'], 'title' => $this->dec($row['title']), 'deletedTime' => (int)$row['deleted_time']];
+			$out[] = ['id' => $row['item_id'], 'parentId' => (string)$row['parent_id'], 'title' => $this->field($row, 'title'), 'deletedTime' => (int)$row['deleted_time']];
 		}
 		$r->closeCursor();
 		usort($out, fn ($a, $b) => strnatcasecmp($a['title'], $b['title']));
@@ -760,7 +784,7 @@ class ItemRepository {
 		$tags = [];
 		$r = $qb->executeQuery();
 		while ($row = $r->fetch()) {
-			$tags[] = ['id' => $row['item_id'], 'title' => $this->dec($row['title'])];
+			$tags[] = ['id' => $row['item_id'], 'title' => $this->field($row, 'title')];
 		}
 		$r->closeCursor();
 		usort($tags, fn ($a, $b) => strnatcasecmp($a['title'], $b['title']));

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Runs in the cli container: creates the test notes in one sync target.
-#   seed.sh joplinserver | joplinserver-e2ee | webdav | webdav-e2ee | demo
+#   seed.sh joplinserver | joplinserver-e2ee | webdav | webdav-e2ee | folder | demo
 # demo: the notes for the README screenshots (screenshots.mjs), end-to-end encrypted in a WebDAV folder.
 # Each target gets a Joplin profile in /data/<target> that the tests use later to check changes.
 set -euo pipefail
@@ -28,7 +28,8 @@ case "$TARGET" in
 		jj config sync.9.username e2ee@localhost >/dev/null
 		jj config sync.9.password E2ee-Pass-1 >/dev/null
 		;;
-	webdav|webdav-e2ee|demo)
+	webdav|webdav-e2ee|folder|demo)
+		# folder: JoplinNC reads the same folder directly from the admin's files.
 		FOLDER=Joplin-$TARGET
 		curl -fs -u "admin:$NC_PASS" -X MKCOL "http://nextcloud/remote.php/dav/files/admin/$FOLDER" >/dev/null || true
 		jj config sync.target 6 >/dev/null

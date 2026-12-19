@@ -18,6 +18,7 @@ class AppSettings {
 	public const DEFAULT_SYNC_INTERVAL = 5;
 	public const MIN_SYNC_INTERVAL = 5;
 	public const MAX_SYNC_INTERVAL = 1440;
+	public const DEFAULT_LOCK_REFRESH = 60;
 
 	public function __construct(
 		private IAppConfig $appConfig,
@@ -51,6 +52,16 @@ class AppSettings {
 			throw new \InvalidArgumentException(sprintf('The sync interval must be between %d and %d minutes', self::MIN_SYNC_INTERVAL, self::MAX_SYNC_INTERVAL));
 		}
 		$this->appConfig->setValueInt(Application::APP_ID, 'sync_interval', $minutes);
+	}
+
+	/**
+	 * Seconds after which a long change (trashing a large notebook) renews its Joplin sync lock.
+	 * Only settable with occ (lock_refresh_seconds); the integration tests use 0 to renew it
+	 * before every item. Joplin Server drops a lock after 3 minutes.
+	 */
+	public function lockRefreshSeconds(): int {
+		$seconds = $this->appConfig->getValueInt(Application::APP_ID, 'lock_refresh_seconds', self::DEFAULT_LOCK_REFRESH);
+		return max(0, min(120, $seconds));
 	}
 
 	/** https://host[:port] of an https URL. */

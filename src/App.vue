@@ -124,8 +124,8 @@
 					:show-folder="!!query || selection.kind !== 'folder'"
 					:href-for="noteHref"
 					:can-create="!!createTarget"
-					@create="createNote"
 					:trashed-folders="selection.kind === 'trash' ? trashedFolders : []"
+					@create="createNote"
 					@restore-folder="restoreFolder"
 					@select="openNote"
 					@update:settings="saveSettings"
@@ -157,6 +157,7 @@
 				:busy="busy"
 				:message="message"
 				:note-link="note ? absoluteNoteLink(note.id) : '#'"
+				:all-tags="allTags"
 				@edit="message = null; editing = true"
 				@done-editing="editing = false"
 				@saved="onSaved"
@@ -167,7 +168,6 @@
 				@trash="trashNote"
 				@restore="restoreNote"
 				@delete="deleteNote"
-				:all-tags="allTags"
 				@add-tag="addTag"
 				@remove-tag="removeTag"
 				@open-note="openNote"
@@ -210,12 +210,12 @@ import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
-import { api } from './api.js'
 import ConnectionDialog from './components/ConnectionDialog.vue'
 import FolderItem from './components/FolderItem.vue'
 import NoteList from './components/NoteList.vue'
 import NoteView from './components/NoteView.vue'
 import UnlockView from './components/UnlockView.vue'
+import { api } from './api.js'
 import { formatRelative, t } from './util.js'
 
 /** Sync again when the tab regains focus and the last sync is older than this. */
@@ -358,11 +358,11 @@ export default {
 				return this.selection.kind === 'trash' ? t('Search results in trash') : t('Search results')
 			}
 			switch (this.selection.kind) {
-			case 'folder': return this.folders.find((f) => f.id === this.selection.id)?.title || ''
-			case 'tag': return this.tags.find((tag) => tag.id === this.selection.id)?.title || ''
-			case 'trash': return t('Trash')
-			case 'conflicts': return t('Conflicts')
-			default: return t('All notes')
+				case 'folder': return this.folders.find((f) => f.id === this.selection.id)?.title || ''
+				case 'tag': return this.tags.find((tag) => tag.id === this.selection.id)?.title || ''
+				case 'trash': return t('Trash')
+				case 'conflicts': return t('Conflicts')
+				default: return t('All notes')
 			}
 		},
 		syncError() {
@@ -391,9 +391,11 @@ export default {
 			this.notesError = e.message || t('Nextcloud could not be reached.')
 		}
 		this.loaded = true
-		if (route.noteId) this.openNote(route.noteId, { history: false })
-		this.writeHash(true)
+		// openNote sets the selected note only after an await: writing the hash before would drop the note from it.
+		const opening = route.noteId ? this.openNote(route.noteId, { history: false }) : null
 		if (this.state.configured) this.sync()
+		await opening
+		this.writeHash(true)
 		window.addEventListener('focus', this.onFocus)
 		// popstate also fires for a hash typed into the address bar; hashchange as well would run it twice.
 		window.addEventListener('popstate', this.onPopState)
@@ -692,7 +694,7 @@ export default {
 			clearTimeout(this.listTimer)
 			this.listTimer = setTimeout(() => this.loadNotes(), 2000)
 		},
-		onConflict({ conflictId, note }) {
+		onConflict({ note }) {
 			this.editing = false
 			if (note) this.note = note
 			this.message = {

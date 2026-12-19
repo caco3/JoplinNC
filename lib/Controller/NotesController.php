@@ -201,8 +201,8 @@ class NotesController extends Controller {
 				return new JSONResponse(['error' => 'This attachment is encrypted. Unlock your notes first.'], Http::STATUS_LOCKED);
 			}
 		}
-		$mime = $this->items->dec($row['mime']) ?: 'application/octet-stream';
-		$name = $this->downloadName($this->items->dec($row['title']), (string)$row['file_extension'] ?: (string)($meta['file_extension'] ?? ''), $id);
+		$mime = $this->items->field($row, 'mime') ?: 'application/octet-stream';
+		$name = $this->downloadName($this->items->field($row, 'title'), (string)$row['file_extension'] ?: (string)($meta['file_extension'] ?? ''), $id);
 		// Only show inline what browsers can display safely; everything else is downloaded.
 		// The type comes from the synced item, i.e. from whoever can write to the sync target.
 		$inline = !$download && preg_match('#^(image/(png|jpe?g|gif|webp|avif|bmp)|application/pdf|audio/[a-z0-9.+-]+|video/[a-z0-9.+-]+)$#', $mime);

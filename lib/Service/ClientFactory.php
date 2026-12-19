@@ -8,6 +8,7 @@ namespace OCA\JoplinNC\Service;
 
 use OCA\JoplinNC\AppInfo\Application;
 use OCP\App\IAppManager;
+use OCP\Files\IRootFolder;
 use OCP\Http\Client\IClientService;
 
 /**
@@ -19,12 +20,16 @@ class ClientFactory {
 		private IClientService $clientService,
 		private IAppManager $appManager,
 		private CredentialStore $credentials,
+		private IRootFolder $rootFolder,
 	) {
 	}
 
 	public function forUser(string $userId): SyncTarget {
 		if (!$this->credentials->isConfigured($userId)) {
 			throw new JoplinServerException('No Joplin connection configured.');
+		}
+		if ($this->credentials->getKind($userId) === SyncTarget::KIND_FOLDER) {
+			return $this->folder($userId, $this->credentials->getServerUrl($userId));
 		}
 		if ($this->credentials->getKind($userId) === SyncTarget::KIND_WEBDAV) {
 			return new WebDavClient(
@@ -65,6 +70,11 @@ class ClientFactory {
 			$this->login($userId, $client);
 			return $fn($client);
 		}
+	}
+
+	/** The sync folder $path in the files of $userId (never another user's). */
+	public function folder(string $userId, string $path): NextcloudFolderClient {
+		return new NextcloudFolderClient($this->rootFolder, $userId, $path);
 	}
 
 	private function login(string $userId, JoplinServerClient $client): void {

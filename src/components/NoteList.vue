@@ -142,8 +142,8 @@
 
 <script>
 import {
-	mdiAlarm, mdiAlertOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiMagnify, mdiNoteTextOutline,
-	mdiDeleteRestore, mdiFolderOutline, mdiPlus, mdiSortAscending, mdiSortDescending, mdiSortVariant,
+	mdiAlarm, mdiAlertOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiDeleteRestore, mdiFolderOutline,
+	mdiMagnify, mdiNoteTextOutline, mdiPlus, mdiSortAscending, mdiSortDescending, mdiSortVariant,
 } from '@mdi/js'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActionCaption from '@nextcloud/vue/components/NcActionCaption'

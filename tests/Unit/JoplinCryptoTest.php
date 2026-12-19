@@ -160,10 +160,33 @@ class JoplinCryptoTest extends TestCase {
 	public function testDatabaseSeal(): void {
 		$key = E2eeSession::deriveDataKey($this->masterKey(), 'alice');
 		$this->assertNotSame($key, E2eeSession::deriveDataKey($this->masterKey(), 'bob'));
-		$sealed = E2eeSession::sealWith($key, 'Grüezi 👋');
+		$at = E2eeSession::context(str_repeat('a', 32), 'title');
+		$sealed = E2eeSession::sealWith($key, 'Grüezi 👋', $at);
 		$this->assertTrue(E2eeSession::isSealed($sealed));
-		$this->assertStringNotContainsString('Gr', $sealed);
-		$this->assertSame('Grüezi 👋', E2eeSession::openWith($key, $sealed));
-		$this->assertNull(E2eeSession::openWith(E2eeSession::deriveDataKey($this->masterKey(), 'bob'), $sealed));
+		// Base64 can contain "Gr" by chance; the plain text cannot be in it.
+		$this->assertStringNotContainsString('Grüezi', $sealed);
+		$this->assertStringNotContainsString(base64_encode('Grüezi'), $sealed);
+		$this->assertSame('Grüezi 👋', E2eeSession::openWith($key, $sealed, $at));
+		$this->assertNull(E2eeSession::openWith(E2eeSession::deriveDataKey($this->masterKey(), 'bob'), $sealed, $at));
+	}
+
+	public function testDatabaseSealIsBoundToRowAndColumn(): void {
+		$key = E2eeSession::deriveDataKey($this->masterKey(), 'alice');
+		$sealed = E2eeSession::sealWith($key, 'secret', E2eeSession::context(str_repeat('a', 32), 'title'));
+		// Copied into another row or column, the value does not open.
+		$this->assertNull(E2eeSession::openWith($key, $sealed, E2eeSession::context(str_repeat('b', 32), 'title')));
+		$this->assertNull(E2eeSession::openWith($key, $sealed, E2eeSession::context(str_repeat('a', 32), 'body')));
+		$this->assertNull(E2eeSession::openWith($key, $sealed, ''));
+	}
+
+	public function testOldSealFormatIsSealedButNotOpened(): void {
+		$key = E2eeSession::deriveDataKey($this->masterKey(), 'alice');
+		// Format v1 (0.8 to 0.10): fixed associated data "joplinnc".
+		$iv = random_bytes(12);
+		$tag = '';
+		$ct = openssl_encrypt('old', 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, 'joplinnc', 16);
+		$v1 = "\u{E001}v1:" . base64_encode($iv . $ct . $tag);
+		$this->assertTrue(E2eeSession::isSealed($v1), 'never shown as plain text');
+		$this->assertNull(E2eeSession::openWith($key, $v1, E2eeSession::context(str_repeat('a', 32), 'title')));
 	}
 }

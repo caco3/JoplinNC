@@ -6,10 +6,14 @@
 	"autoload-dev": {
 		"psr-4": {
 			"OCA\\JoplinNC\\": "lib/",
-			"OCA\\JoplinNC\\Tests\\": "tests/"
+			"OCA\\JoplinNC\\Tests\\": "tests/",
+			"OCP\\": "vendor/nextcloud/ocp/OCP/",
+			"NCU\\": "vendor/nextcloud/ocp/NCU/"
 		}
 	},
 	"require-dev": {
+		"doctrine/dbal": "^4.2",
+		"nextcloud/ocp": "^33.0",
 		"phpunit/phpunit": "^11.5"
 	},
 	"config": {

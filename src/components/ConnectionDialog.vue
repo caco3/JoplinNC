@@ -9,14 +9,35 @@
 				{{ t('JoplinNC syncs your notes on this Nextcloud server, from the place your Joplin apps sync to. Your password is stored encrypted and never sent to the browser.') }}
 			</p>
 			<div class="connection__targets" role="radiogroup" :aria-label="t('Sync target')">
-				<NcCheckboxRadioSwitch v-model="target" value="joplinserver" type="radio" name="joplinnc-target">
+				<NcCheckboxRadioSwitch v-model="target"
+					value="joplinserver"
+					type="radio"
+					name="joplinnc-target">
 					{{ t('Joplin Server') }}
 				</NcCheckboxRadioSwitch>
-				<NcCheckboxRadioSwitch v-model="target" value="webdav" type="radio" name="joplinnc-target">
+				<NcCheckboxRadioSwitch v-model="target"
+					value="webdav"
+					type="radio"
+					name="joplinnc-target">
 					{{ t('WebDAV / Nextcloud') }}
 				</NcCheckboxRadioSwitch>
+				<NcCheckboxRadioSwitch v-model="target"
+					value="folder"
+					type="radio"
+					name="joplinnc-target">
+					{{ t('Folder in my files') }}
+				</NcCheckboxRadioSwitch>
 			</div>
-			<template v-if="target === 'webdav'">
+			<template v-if="target === 'folder'">
+				<p class="connection__hint">
+					{{ t('For Joplin apps that sync to this Nextcloud (Synchronisation → Nextcloud): JoplinNC reads the sync folder directly from your files. No password needed, and faster than WebDAV.') }}
+				</p>
+				<NcTextField v-model="serverUrl"
+					:label="t('Folder of the Joplin sync data in your files')"
+					placeholder="/Joplin"
+					required />
+			</template>
+			<template v-else-if="target === 'webdav'">
 				<p class="connection__hint">
 					{{ t('Use the same WebDAV URL, user name and password as in Joplin (Synchronisation → WebDAV or Nextcloud).') }}
 					<NcButton variant="tertiary" @click="useThisNextcloud">
@@ -28,13 +49,27 @@
 					:label="t('WebDAV URL of the Joplin sync folder')"
 					placeholder="https://cloud.example.com/remote.php/dav/files/alice/Joplin"
 					required />
-				<NcTextField v-model="email" :label="t('User name')" autocomplete="username" required />
+				<NcTextField v-model="email"
+					:label="t('User name')"
+					autocomplete="username"
+					required />
 			</template>
 			<template v-else>
-				<NcTextField v-model="serverUrl" type="url" :label="t('Joplin Server URL')" placeholder="https://joplin.example.com" required />
-				<NcTextField v-model="email" type="email" :label="t('E-mail')" required />
+				<NcTextField v-model="serverUrl"
+					type="url"
+					:label="t('Joplin Server URL')"
+					placeholder="https://joplin.example.com"
+					required />
+				<NcTextField v-model="email"
+					type="email"
+					:label="t('E-mail')"
+					required />
 			</template>
-			<NcPasswordField v-model="password"
+			<NcNoteCard v-if="insecure"
+				type="warning"
+				:text="t('This address uses http:// instead of https://: your password and the sync data travel unencrypted. Use it only inside a trusted network.')" />
+			<NcPasswordField v-if="target !== 'folder'"
+				v-model="password"
 				:label="t('Password')"
 				:helper-text="passwordHint"
 				autocomplete="new-password" />
@@ -45,7 +80,10 @@
 				<NcButton v-if="configured" :disabled="busy" @click="test">
 					{{ t('Test') }}
 				</NcButton>
-				<NcButton v-if="configured" variant="error" :disabled="busy" @click="forget">
+				<NcButton v-if="configured"
+					variant="error"
+					:disabled="busy"
+					@click="forget">
 					{{ t('Disconnect') }}
 				</NcButton>
 			</div>
@@ -82,9 +120,27 @@ export default {
 	},
 	emits: ['update:open', 'changed'],
 	data() {
-		return { target: 'joplinserver', serverUrl: '', email: '', password: '', configured: false, busy: false, error: '', result: null }
+		return { target: 'joplinserver', serverUrl: '', email: '', password: '', configured: false, busy: false, error: '', result: null, loading: false }
+	},
+	computed: {
+		/** True for an unencrypted http:// address. */
+		insecure() {
+			return this.target !== 'folder' && /^\s*http:\/\//i.test(this.serverUrl)
+		},
+		passwordHint() {
+			const parts = []
+			if (this.target === 'webdav') parts.push(t('With two-factor authentication, use an app password (Settings → Security).'))
+			if (this.configured) parts.push(t('Leave empty to keep the stored password.'))
+			return parts.join(' ')
+		},
 	},
 	watch: {
+		target(target, old) {
+			if (this.loading) return
+			// The address of one kind of target makes no sense for another.
+			if (target === 'folder' && old !== 'folder') this.serverUrl = '/Joplin'
+			else if (old === 'folder' && target !== 'folder') this.serverUrl = ''
+		},
 		open: {
 			immediate: true,
 			async handler(open) {
@@ -92,20 +148,15 @@ export default {
 				this.error = ''
 				this.result = null
 				this.password = ''
+				this.loading = true
 				const conn = await api.connection()
 				this.target = conn.target || 'joplinserver'
 				this.serverUrl = conn.serverUrl
 				this.email = conn.email
 				this.configured = conn.configured
+				await this.$nextTick()
+				this.loading = false
 			},
-		},
-	},
-	computed: {
-		passwordHint() {
-			const parts = []
-			if (this.target === 'webdav') parts.push(t('With two-factor authentication, use an app password (Settings → Security).'))
-			if (this.configured) parts.push(t('Leave empty to keep the stored password.'))
-			return parts.join(' ')
 		},
 	},
 	methods: {
@@ -143,7 +194,6 @@ export default {
 			this.run(api.testConnection())
 		},
 		async forget() {
-			// eslint-disable-next-line no-alert
 			if (!window.confirm(t('Disconnect? JoplinNC deletes all notes, attachments and keys it stored in Nextcloud. Nothing is changed on the sync target.'))) {
 				return
 			}

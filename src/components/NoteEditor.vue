@@ -98,12 +98,12 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
-import { api } from '../api.js'
-import { clickedDiagramId, diagramIdIn, diagramLink, drawioUrl, LINK_RE, loadDiagram, markDiagrams, saveDiagram } from '../drawio.js'
 import DiagramDialog from './DiagramDialog.vue'
 import NoteLinkDialog from './NoteLinkDialog.vue'
-import { noteLink, t } from '../util.js'
+import { api } from '../api.js'
+import { clickedDiagramId, diagramIdIn, diagramLink, drawioUrl, LINK_RE, loadDiagram, markDiagrams, saveDiagram } from '../drawio.js'
 import { REVISION_INTERVAL_MS, revisionFor } from '../revisions.js'
+import { noteLink, t } from '../util.js'
 
 /** Save this long after the last keystroke. */
 const SAVE_DELAY_MS = 1500
@@ -160,10 +160,10 @@ export default {
 		},
 		statusText() {
 			switch (this.status) {
-			case 'saving': return t('Saving…')
-			case 'unsaved': return t('Unsaved changes')
-			case 'error': return t('Not saved')
-			default: return t('Saved')
+				case 'saving': return t('Saving…')
+				case 'unsaved': return t('Unsaved changes')
+				case 'error': return t('Not saved')
+				default: return t('Saved')
 			}
 		},
 	},

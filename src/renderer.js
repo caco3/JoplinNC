@@ -3,10 +3,12 @@
 // renderer (@joplin/renderer, AGPL-3.0), then sanitizes the result.
 import MarkupToHtml from '@joplin/renderer/MarkupToHtml.js'
 import DOMPurify from 'dompurify'
-import katexCss from 'katex/dist/katex.min.css?inline'
-import hljsLight from 'highlight.js/styles/atom-one-light.css?inline'
-import hljsDark from 'highlight.js/styles/atom-one-dark.css?inline'
 import { resourceUrl } from './api.js'
+import { loadHighlight } from './lazy/highlight.js'
+import { katexCss, loadKatex } from './lazy/katex.js'
+
+import hljsDark from 'highlight.js/styles/atom-one-dark.css?inline'
+import hljsLight from 'highlight.js/styles/atom-one-light.css?inline'
 
 const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp', 'image/svg+xml']
 
@@ -53,6 +55,17 @@ function isDark(color) {
 	return (0.299 * r + 0.587 * g + 0.114 * b) < 128
 }
 
+/**
+ * Loads the parts of the renderer a note needs: highlight.js for code blocks and front matter,
+ * KaTeX for maths. Generous on purpose: a missed part only means plain text.
+ */
+function loadParts(body) {
+	const parts = []
+	if (/(^|\n)\s*(```|~~~)|^---\s*\n/.test(body)) parts.push(loadHighlight())
+	if (body.includes('$')) parts.push(loadKatex())
+	return Promise.all(parts)
+}
+
 export async function renderNote(note, theme) {
 	const resources = {}
 	for (const r of Object.values(note.resources || {})) {
@@ -62,6 +75,7 @@ export async function renderNote(note, theme) {
 		}
 	}
 
+	await loadParts(note.body || '')
 	const result = await markupToHtml.render(note.markupLanguage || 1, note.body || '', theme, {
 		bodyOnly: true,
 		splitted: true,
@@ -78,7 +92,7 @@ export async function renderNote(note, theme) {
 	const css = (result.cssStrings || []).join('\n')
 
 	return `<!DOCTYPE html><html><head><meta charset="utf-8">
-<style>${katexCss}</style><style>${theme.appearance === 'dark' ? hljsDark : hljsLight}</style><style>${css}</style>
+<style>${katexCss()}</style><style>${theme.appearance === 'dark' ? hljsDark : hljsLight}</style><style>${css}</style>
 <style>
 	html, body { margin: 0; padding: 0; }
 	#rendered-md { padding: 4px 20px 40px 32px; }

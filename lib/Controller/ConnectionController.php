@@ -7,13 +7,16 @@ declare(strict_types=1);
 namespace OCA\JoplinNC\Controller;
 
 use OCA\JoplinNC\AppInfo\Application;
+use OCA\JoplinNC\Service\ClientFactory;
 use OCA\JoplinNC\Service\CredentialStore;
 use OCA\JoplinNC\Service\E2eeService;
+use OCA\JoplinNC\Service\FolderTarget;
 use OCA\JoplinNC\Service\JoplinServerClient;
+use OCA\JoplinNC\Service\JoplinServerException;
+use OCA\JoplinNC\Service\NextcloudFolderClient;
 use OCA\JoplinNC\Service\SyncService;
 use OCA\JoplinNC\Service\SyncTarget;
 use OCA\JoplinNC\Service\WebDavClient;
-use OCA\JoplinNC\Service\JoplinServerException;
 use OCP\App\IAppManager;
 use OCP\Config\IUserConfig;
 use OCP\AppFramework\Controller;
@@ -42,6 +45,7 @@ class ConnectionController extends Controller {
 		private SyncService $sync,
 		private E2eeService $e2ee,
 		private IUserConfig $userConfig,
+		private ClientFactory $clients,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -62,30 +66,42 @@ class ConnectionController extends Controller {
 	#[FrontpageRoute(verb: 'POST', url: '/api/connection')]
 	public function save(string $serverUrl = '', string $email = '', string $password = '', string $target = SyncTarget::KIND_JOPLIN_SERVER): JSONResponse {
 		$userId = $this->userId();
-		$webdav = $target === SyncTarget::KIND_WEBDAV;
-		$serverUrl = trim($serverUrl);
-		// No user:password@, query or fragment: the app appends its own paths to this URL.
-		$parts = parse_url($serverUrl);
-		if (!preg_match('#^https?://[^\s/@?\#]+(/[^\s?\#]*)?$#i', $serverUrl) || !is_array($parts) || isset($parts['user'])) {
-			return new JSONResponse(['error' => $webdav
-				? 'Please enter the WebDAV URL of your Joplin sync folder, e.g. https://cloud.example.com/remote.php/dav/files/alice/Joplin'
-				: 'Please enter the Joplin Server URL, e.g. https://joplin.example.com'], Http::STATUS_BAD_REQUEST);
-		}
-		if (trim($email) === '') {
-			return new JSONResponse(['error' => $webdav ? 'Please enter your WebDAV user name.' : 'Please enter your Joplin Server e-mail address.'], Http::STATUS_BAD_REQUEST);
+		$kind = CredentialStore::kind($target);
+		$webdav = $kind === SyncTarget::KIND_WEBDAV;
+		if ($kind === SyncTarget::KIND_FOLDER) {
+			// A folder in the user's own files: no address, account or password.
+			try {
+				$serverUrl = NextcloudFolderClient::normalizePath($serverUrl);
+			} catch (\InvalidArgumentException $e) {
+				return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+			}
+			$email = $userId;
+			$password = '';
+		} else {
+			$serverUrl = trim($serverUrl);
+			// No user:password@, query or fragment: the app appends its own paths to this URL.
+			$parts = parse_url($serverUrl);
+			if (!preg_match('#^https?://[^\s/@?\#]+(/[^\s?\#]*)?$#i', $serverUrl) || !is_array($parts) || isset($parts['user'])) {
+				return new JSONResponse(['error' => $webdav
+					? 'Please enter the WebDAV URL of your Joplin sync folder, e.g. https://cloud.example.com/remote.php/dav/files/alice/Joplin'
+					: 'Please enter the Joplin Server URL, e.g. https://joplin.example.com'], Http::STATUS_BAD_REQUEST);
+			}
+			if (trim($email) === '') {
+				return new JSONResponse(['error' => $webdav ? 'Please enter your WebDAV user name.' : 'Please enter your Joplin Server e-mail address.'], Http::STATUS_BAD_REQUEST);
+			}
 		}
 		// Another account on the same server is another sync target too (its own notes and cursor).
-		$sameTarget = $this->credentials->getKind($userId) === ($webdav ? SyncTarget::KIND_WEBDAV : SyncTarget::KIND_JOPLIN_SERVER)
+		$sameTarget = $this->credentials->getKind($userId) === $kind
 			&& $this->credentials->getServerUrl($userId) === rtrim($serverUrl, '/')
 			&& $this->credentials->getEmail($userId) === trim($email);
-		if ($password === '' && (!$sameTarget || $this->credentials->getPassword($userId) === '')) {
+		if ($kind !== SyncTarget::KIND_FOLDER && $password === '' && (!$sameTarget || $this->credentials->getPassword($userId) === '')) {
 			return new JSONResponse(['error' => 'Please enter the password.'], Http::STATUS_BAD_REQUEST);
 		}
 		if (!$sameTarget && $this->credentials->isConfigured($userId)) {
 			// Another sync target: the cached notes belong to the old one.
 			$this->sync->reset($userId);
 		}
-		$this->credentials->save($userId, $serverUrl, $email, $password, $webdav ? SyncTarget::KIND_WEBDAV : SyncTarget::KIND_JOPLIN_SERVER);
+		$this->credentials->save($userId, $serverUrl, $email, $password, $kind);
 		return $this->test();
 	}
 
@@ -122,7 +138,15 @@ class ConnectionController extends Controller {
 		}
 
 		if ($this->credentials->getKind($userId) === SyncTarget::KIND_WEBDAV) {
-			return $this->testWebDav($userId);
+			return $this->testFolder(new WebDavClient(
+				$this->clientService,
+				$this->credentials->getServerUrl($userId),
+				$this->credentials->getEmail($userId),
+				$this->credentials->getPassword($userId),
+			));
+		}
+		if ($this->credentials->getKind($userId) === SyncTarget::KIND_FOLDER) {
+			return $this->testFolder($this->clients->folder($userId, $this->credentials->getServerUrl($userId)));
 		}
 
 		$steps = [];
@@ -194,15 +218,9 @@ class ConnectionController extends Controller {
 		}
 	}
 
-	/** List the sync folder and read info.json. Read-only. */
-	private function testWebDav(string $userId): JSONResponse {
+	/** List the sync folder (WebDAV or in this Nextcloud) and read info.json. Read-only. */
+	private function testFolder(FolderTarget $client): JSONResponse {
 		$steps = [];
-		$client = new WebDavClient(
-			$this->clientService,
-			$this->credentials->getServerUrl($userId),
-			$this->credentials->getEmail($userId),
-			$this->credentials->getPassword($userId),
-		);
 		try {
 			$started = microtime(true);
 			$files = $client->listRoot();

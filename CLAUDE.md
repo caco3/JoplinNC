@@ -22,7 +22,11 @@ desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPD
   `conflict_original_id`) and keep the remote one — like Joplin's Synchronizer/handleConflictAction.
 - `ItemSerializer` must stay the exact inverse of `ItemParser`: run the unit tests, and
   `php tests/roundtrip.php <dir>` on a folder of real sync items (a backup), after changing either.
-- Tests: `npm test` (Vitest, `tests/js`) and `vendor/bin/phpunit` (`tests/Unit`; fixtures in
+- Lint: `npm run lint` (ESLint, Nextcloud's config with the house-style exceptions in `eslint.config.mjs`).
+- The renderer loads highlight.js and KaTeX on demand: `vite.lazy.js` hands Joplin's renderer the
+  stand-ins in `src/lazy/`, `renderer.js` loads the real modules when a note has code or `$`.
+- Tests: `npm test` (Vitest, `tests/js`) and `vendor/bin/phpunit` (`tests/Unit`; OCP interfaces come from the
+  `nextcloud/ocp` dev package, so services can be tested with mocks; fixtures in
   `tests/fixtures/items` are invented, never commit real notes). Local PHP lacks mbstring: run
   composer/phpunit in Docker (`composer:2`, `php:8.2-cli`). Add tests with every feature.
   Integration tests (`tests/integration/run.sh`, Docker: Nextcloud + Joplin Server + Joplin CLI) cover
@@ -49,13 +53,15 @@ desktop-like UI from there. Licence AGPL-3.0-or-later; every file carries an SPD
 - JoplinNC saves the old text as a revision before the first edit of a note unchanged for 10 min, and
   before restoring a version (Joplin's own RevisionService ignores changes that arrive by sync).
 - SyncService::SCAN_VERSION: raise it to re-read all items once after an update (used for revisions in 0.7.0).
+  A full re-read also sweeps: local items not seen on the target (and older than the re-read) are removed.
 
 ## End-to-end encryption
 
 - JoplinCrypto: port of Joplin's EncryptionService (KeyV1/StringKeyV1/StringV1/FileV1 = AES-256-GCM + PBKDF2-SHA512;
   SJCL1a/1b/3/4 = AES-CCM; OCB2 methods SJCL/SJCL2 unsupported). Writes StringV1/FileV1 only.
 - Rows: e2ee 0 plain, 1 pending (outer encrypted item in meta, decrypted when unlocked), 2 sealed
-  (title/body/meta/mime sealed with HKDF(master key, user) via E2eeSession; ItemRepository::dec() opens them).
+  (title/body/meta/mime sealed with HKDF(master key, user) via E2eeSession, format v2 with "<item id>/<column>"
+  as associated data: read sealed columns only via ItemRepository::field($row, $column), never dec() alone).
 - Master keys live only in the Nextcloud session (E2eeSession, unlock/lock need #[UseSession]).
 - Search/backlinks with sealed rows are done in PHP (no SQL LIKE on ciphertext).
 - Test vectors: tests/fixtures/e2ee (Joplin CLI, password Geheim-Test-1). End-to-end checks with the
@@ -68,4 +74,11 @@ Keep Joplin-specific sync logic behind an interface so more backends can be adde
    compared with the last listing (`TargetState`, app data); session cookies avoid Nextcloud's per-request password hash;
    no locks needed (Joplin 3.x does not use them). Reference: `packages/lib/file-api-driver-webdav.js`
    (Joplin sources v3.7.24)
-3. **Folder in the same Nextcloud** (later): Joplin sync folder read via Nextcloud's Files API, no HTTP
+3. **Folder in the same Nextcloud** (`NextcloudFolderClient`, done, kind `folder`): Joplin sync folder read via
+   IRootFolder->getUserFolder(), no HTTP, no password; same `FolderTarget` interface and sync path as WebDAV
+
+## Translations
+- Source: `l10n/<lang>.json` (Nextcloud format); `node tools/l10n.mjs` regenerates `l10n/<lang>.js` and lists
+  missing UI strings; `tests/js/l10n.test.js` fails on missing strings, changed placeholders or a stale `.js`.
+- Server error messages (`"error"` keys in JSON) are translated by `TranslateErrorsMiddleware`: write them as
+  fixed English sentences. `de` = du, `de_DE` = Sie; Swiss spelling, never "ß".

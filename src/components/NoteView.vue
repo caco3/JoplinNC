@@ -12,6 +12,8 @@
 				<NcIconSvgWrapper :path="mdiNoteTextOutline" />
 			</template>
 		</NcEmptyContent>
+		<!-- App.vue flushes the editor through this ref. -->
+		<!-- eslint-disable vue/no-unused-refs -->
 		<NoteEditor v-else-if="editing"
 			ref="editor"
 			:key="note.id"
@@ -20,6 +22,7 @@
 			@conflict="$emit('conflict', $event)"
 			@deleted="$emit('deleted')"
 			@done="$emit('done-editing')" />
+		<!-- eslint-enable vue/no-unused-refs -->
 		<template v-else>
 			<header class="note-view__header">
 				<div class="note-view__titlebar">
@@ -35,7 +38,10 @@
 						{{ note.title || t('Untitled') }}
 					</h2>
 					<NcLoadingIcon v-if="busy" :size="20" />
-					<NcButton v-if="!readonly" variant="secondary" :disabled="busy" @click="$emit('edit')">
+					<NcButton v-if="!readonly"
+						variant="secondary"
+						:disabled="busy"
+						@click="$emit('edit')">
 						<template #icon>
 							<NcIconSvgWrapper :path="mdiPencilOutline" />
 						</template>
@@ -93,12 +99,12 @@
 							</NcActionButton>
 						</template>
 						<NcActionButton :close-after-click="true" @click="showHistory = true">
-						<template #icon>
-							<NcIconSvgWrapper :path="mdiHistory" />
-						</template>
-						{{ t('Note history') }}
-					</NcActionButton>
-					<NcActionLink :href="noteLink" :close-after-click="true" target="_blank">
+							<template #icon>
+								<NcIconSvgWrapper :path="mdiHistory" />
+							</template>
+							{{ t('Note history') }}
+						</NcActionButton>
+						<NcActionLink :href="noteLink" :close-after-click="true" target="_blank">
 							<template #icon>
 								<NcIconSvgWrapper :path="mdiOpenInNew" />
 							</template>
@@ -258,10 +264,10 @@
 
 <script>
 import {
-	mdiAlarm, mdiAlarmOff, mdiClose, mdiDeleteForeverOutline, mdiTagPlusOutline, mdiDeleteOutline, mdiDeleteRestore, mdiFolderMoveOutline, mdiPencilOutline, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
-	mdiChevronRight, mdiDownload, mdiFileDocumentOutline, mdiFileImageOutline, mdiFileMusicOutline,
-	mdiFileOutline, mdiFilePdfBox, mdiFileVideoOutline, mdiFolderOutline, mdiMapMarkerOutline, mdiNoteTextOutline,
-	mdiOpenInNew, mdiPaperclip, mdiTagOutline, mdiLinkVariant, mdiHistory,
+	mdiAlarm, mdiAlarmOff, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown, mdiChevronRight, mdiClose, mdiDeleteForeverOutline, mdiDeleteOutline, mdiDeleteRestore, mdiDownload, mdiFileDocumentOutline,
+	mdiFileImageOutline, mdiFileMusicOutline, mdiFileOutline, mdiFilePdfBox, mdiFileVideoOutline,
+	mdiFolderMoveOutline, mdiFolderOutline, mdiHistory, mdiLinkVariant, mdiMapMarkerOutline, mdiNoteTextOutline,
+	mdiOpenInNew, mdiPaperclip, mdiPencilOutline, mdiTagOutline, mdiTagPlusOutline,
 } from '@mdi/js'
 import { translatePlural } from '@nextcloud/l10n'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
@@ -273,12 +279,15 @@ import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
-import { resourceUrl } from '../api.js'
-import { formatDateTime, formatSize, isOverdue, t, toggleTask } from '../util.js'
 import DiagramDialog from './DiagramDialog.vue'
 import HistoryDialog from './HistoryDialog.vue'
 import NoteEditor from './NoteEditor.vue'
+import { resourceUrl } from '../api.js'
 import { clickedDiagramId, drawioUrl, loadDiagram, markDiagrams, replaceDiagram, saveDiagram } from '../drawio.js'
+import { formatDateTime, formatSize, isOverdue, t, toggleTask } from '../util.js'
+
+/** Milliseconds without a change in the search before its words are marked. */
+const HIGHLIGHT_DELAY = 250
 
 /** Joplin's renderer is large; it is loaded on first use so the app opens quickly. */
 let rendererPromise = null
@@ -356,7 +365,7 @@ export default {
 		sourceHost() {
 			try {
 				return new URL(this.safeSourceUrl).host
-			} catch (e) {
+			} catch {
 				return this.safeSourceUrl
 			}
 		},
@@ -379,8 +388,13 @@ export default {
 			if (!editing) this.render(this.note)
 		},
 		highlight() {
-			this.applyHighlight()
+			// Typing a search changes this on every key: mark the words once typing pauses.
+			clearTimeout(this.highlightTimer)
+			this.highlightTimer = setTimeout(() => this.applyHighlight(), HIGHLIGHT_DELAY)
 		},
+	},
+	beforeUnmount() {
+		clearTimeout(this.highlightTimer)
 	},
 	methods: {
 		t,

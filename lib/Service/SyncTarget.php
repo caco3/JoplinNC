@@ -16,6 +16,8 @@ namespace OCA\JoplinNC\Service;
 interface SyncTarget {
 	public const KIND_JOPLIN_SERVER = 'joplinserver';
 	public const KIND_WEBDAV = 'webdav';
+	/** The Joplin sync folder in the user's own Nextcloud files (NextcloudFolderClient). */
+	public const KIND_FOLDER = 'folder';
 
 	public function kind(): string;
 

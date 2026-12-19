@@ -1,0 +1,195 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\JoplinNC\Tests\Unit;
+
+use OCA\JoplinNC\Db\ItemRepository;
+use OCA\JoplinNC\Service\AppSettings;
+use OCA\JoplinNC\Service\ClientFactory;
+use OCA\JoplinNC\Service\E2eeService;
+use OCA\JoplinNC\Service\ItemParser;
+use OCA\JoplinNC\Service\ItemSerializer;
+use OCA\JoplinNC\Service\JoplinServerClient;
+use OCA\JoplinNC\Service\JoplinServerException;
+use OCA\JoplinNC\Service\WriteException;
+use OCA\JoplinNC\Service\WriteService;
+use OCP\Config\IUserConfig;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Writes to the sync target: re-read before upload, conflict copies like Joplin's
+ * Synchronizer, and the checks before anything is written.
+ */
+class WriteServiceTest extends TestCase {
+	private const USER = 'alice';
+	private const BASE = 1_700_000_000_000;
+
+	/** @var array<string, string> remote items: name => content */
+	private array $remote = [];
+	/** @var array<string, array> local rows: id => parsed item */
+	private array $local = [];
+	/** @var list<string> calls to the sync target, in order */
+	private array $calls = [];
+	private ?array $info = ['version' => 3, 'e2ee' => ['value' => false]];
+	private bool $unlocked = false;
+	private ?JoplinServerException $lockError = null;
+
+	private function service(): WriteService {
+		$parser = new ItemParser();
+		$client = $this->createMock(JoplinServerClient::class);
+		$client->method('getInfo')->willReturnCallback(fn () => $this->info);
+		$client->method('getItemContent')->willReturnCallback(function (string $name) {
+			$this->calls[] = 'get ' . $name;
+			return $this->remote[$name] ?? null;
+		});
+		$client->method('putItemContent')->willReturnCallback(function (string $name, string $content) {
+			$this->calls[] = 'put ' . $name;
+			$this->remote[$name] = $content;
+		});
+		$client->method('acquireLock')->willReturnCallback(function () {
+			if ($this->lockError !== null) {
+				throw $this->lockError;
+			}
+			$this->calls[] = 'lock';
+			return [];
+		});
+		$client->method('releaseLock')->willReturnCallback(function () {
+			$this->calls[] = 'unlock';
+		});
+		$clients = $this->createMock(ClientFactory::class);
+		$clients->method('forUser')->willReturn($client);
+		$clients->method('withRetry')->willReturnCallback(fn ($u, $c, callable $fn) => $fn($c));
+
+		$items = $this->createMock(ItemRepository::class);
+		$items->method('find')->willReturnCallback(fn ($u, string $id) => isset($this->local[$id])
+			? ['item_id' => $id, 'item_type' => 1, 'title' => $this->local[$id]['title'], 'body' => $this->local[$id]['body'], 'deleted_time' => 0]
+			: null);
+		$items->method('upsert')->willReturnCallback(function ($u, array $item) {
+			$this->local[$item['id']] = $item;
+		});
+		$items->method('delete')->willReturnCallback(function ($u, string $id) {
+			unset($this->local[$id]);
+		});
+		$items->method('meta')->willReturnCallback(fn (array $row) => ['id' => $row['item_id'], 'type_' => 1, 'parent_id' => NoteText::id('f'), 'updated_time' => 1]);
+		$items->method('field')->willReturnCallback(fn (array $row, string $col) => (string)$row[$col]);
+
+		$config = $this->createMock(IUserConfig::class);
+		$config->method('getValueString')->willReturn(NoteText::id('c'));
+		$e2ee = $this->createMock(E2eeService::class);
+		$e2ee->method('isUnlocked')->willReturnCallback(fn () => $this->unlocked);
+
+		return new WriteService($clients, $parser, new ItemSerializer(), $items, $config, $e2ee, $this->createMock(AppSettings::class));
+	}
+
+	private function remoteNote(string $c, string $title, int $updated, string $body = ''): void {
+		$this->remote[NoteText::id($c) . '.md'] = NoteText::note(NoteText::id($c), $title, $updated, $body);
+	}
+
+	private function remoteParsed(string $id): array {
+		return (new ItemParser())->parse($this->remote[$id . '.md']);
+	}
+
+	public function testUpdateUploadsANewerVersionUnderTheLock(): void {
+		$this->remoteNote('a', 'Shopping', self::BASE, 'Milk');
+		$result = $this->service()->updateNote(self::USER, NoteText::id('a'), ['title' => 'Shopping list', 'body' => 'Milk, bread'], self::BASE);
+
+		$this->assertSame(['id' => NoteText::id('a'), 'conflictId' => ''], $result);
+		$stored = $this->remoteParsed(NoteText::id('a'));
+		$this->assertSame('Shopping list', $stored['title']);
+		$this->assertSame('Milk, bread', $stored['body']);
+		$this->assertGreaterThan(self::BASE, $stored['updated_time']);
+		$this->assertSame(['lock', 'get ' . NoteText::id('a') . '.md', 'put ' . NoteText::id('a') . '.md', 'unlock'], $this->calls);
+		$this->assertSame('Milk, bread', $this->local[NoteText::id('a')]['body']);
+	}
+
+	public function testTextChangedElsewhereBecomesAConflictCopy(): void {
+		// Opened at BASE, changed in another Joplin app since.
+		$this->remoteNote('a', 'Shopping', self::BASE + 5000, 'Milk, eggs (other app)');
+		$result = $this->service()->updateNote(self::USER, NoteText::id('a'), ['body' => 'Milk, bread (mine)'], self::BASE);
+
+		$this->assertSame(NoteText::id('a'), $result['id']);
+		$this->assertMatchesRegularExpression('/^[a-f0-9]{32}$/', $result['conflictId']);
+		$this->assertSame('Milk, eggs (other app)', $this->remoteParsed(NoteText::id('a'))['body'], 'the other version stays');
+		$copy = $this->remoteParsed($result['conflictId']);
+		$this->assertSame('Milk, bread (mine)', $copy['body']);
+		$this->assertSame(1, (int)$copy['is_conflict']);
+		$this->assertSame(NoteText::id('a'), $copy['conflict_original_id']);
+		$this->assertSame('Milk, eggs (other app)', $this->local[NoteText::id('a')]['body']);
+	}
+
+	public function testOtherChangesElsewhereAreNoConflict(): void {
+		$this->remoteNote('a', 'Shopping', self::BASE + 5000, 'Milk');
+		$result = $this->service()->updateNote(self::USER, NoteText::id('a'), ['todoDue' => 1_900_000_000_000], self::BASE);
+
+		$this->assertSame('', $result['conflictId']);
+		$this->assertSame(1_900_000_000_000, (int)$this->remoteParsed(NoteText::id('a'))['todo_due']);
+	}
+
+	public function testSameTextAsElsewhereIsNoConflict(): void {
+		$this->remoteNote('a', 'Shopping', self::BASE + 5000, 'Milk');
+		$result = $this->service()->updateNote(self::USER, NoteText::id('a'), ['body' => 'Milk'], self::BASE);
+		$this->assertSame('', $result['conflictId']);
+	}
+
+	public function testNoteDeletedElsewhereKeepsTheEditAsConflictCopy(): void {
+		$this->local[NoteText::id('a')] = ['id' => NoteText::id('a'), 'title' => 'Shopping', 'body' => 'Milk'];
+		$result = $this->service()->updateNote(self::USER, NoteText::id('a'), ['body' => 'Milk and honey'], self::BASE);
+
+		$this->assertSame('', $result['id']);
+		$this->assertSame('Milk and honey', $this->remoteParsed($result['conflictId'])['body']);
+		$this->assertArrayNotHasKey(NoteText::id('a'), $this->local);
+	}
+
+	public function testNoteDeletedElsewhereWithoutTextChangeIsReported(): void {
+		$this->local[NoteText::id('a')] = ['id' => NoteText::id('a'), 'title' => 'Shopping', 'body' => 'Milk'];
+		try {
+			$this->service()->updateNote(self::USER, NoteText::id('a'), ['todoDue' => 5], self::BASE);
+			$this->fail('expected WriteException');
+		} catch (WriteException $e) {
+			$this->assertSame(404, $e->getHttpStatus());
+		}
+		$this->assertArrayNotHasKey(NoteText::id('a'), $this->local);
+		$this->assertContains('unlock', $this->calls, 'the lock is released after an error');
+	}
+
+	public function testNothingIsWrittenToALockedEncryptedTarget(): void {
+		$this->info = ['version' => 3, 'e2ee' => ['value' => true]];
+		$this->remoteNote('a', 'Shopping', self::BASE);
+		try {
+			$this->service()->updateNote(self::USER, NoteText::id('a'), ['body' => 'x'], self::BASE);
+			$this->fail('expected WriteException');
+		} catch (WriteException $e) {
+			$this->assertSame(423, $e->getHttpStatus());
+		}
+		$this->assertSame([], $this->calls);
+	}
+
+	public function testTargetNotSetUpOrOfAnotherVersionIsRefused(): void {
+		foreach ([null, ['version' => 2]] as $info) {
+			$this->info = $info;
+			try {
+				$this->service()->updateNote(self::USER, NoteText::id('a'), ['body' => 'x'], null);
+				$this->fail('expected WriteException');
+			} catch (WriteException $e) {
+				$this->assertSame(409, $e->getHttpStatus());
+			}
+		}
+		$this->assertSame([], $this->calls);
+	}
+
+	public function testLockHeldByAnUpgradeIsReported(): void {
+		$this->remoteNote('a', 'Shopping', self::BASE);
+		$this->lockError = new JoplinServerException('locked', 409);
+		$this->expectException(WriteException::class);
+		$this->expectExceptionMessage('upgrading or repairing');
+		$this->service()->updateNote(self::USER, NoteText::id('a'), ['body' => 'x'], self::BASE);
+	}
+
+	public function testInvalidIdsAreRejected(): void {
+		$this->expectException(WriteException::class);
+		$this->service()->updateNote(self::USER, '../etc/passwd', ['body' => 'x'], null);
+	}
+}

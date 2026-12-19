@@ -4,6 +4,25 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## 0.11.0 – 2026-12-19
+
+### Changed
+- Notes open faster the first time: code highlighting (highlight.js) and maths (KaTeX) are loaded only for notes that contain code or maths. The note renderer shrinks from about 517 KB to 242 KB (compressed).
+- End-to-end encryption: each decrypted value stored in the database is now bound to its note and column, so it cannot be moved to another row by someone with database access. After the update, JoplinNC asks for the master password once more and reads the encrypted items again.
+
+### Added
+- New sync target **Folder in my files**: if your Joplin apps sync to this same Nextcloud, JoplinNC reads the Joplin sync folder directly through Nextcloud's file API. No password, no HTTP requests, faster than WebDAV.
+- German translation, informal (`de`) and formal (`de_DE`), including the server's error messages and the App Store description.
+- The connection dialog warns when the sync target uses `http://` instead of `https://`.
+- A full re-read of the sync target (first sync, `resyncRequired`, after an update or when the encryption key changed) now also removes local items that no longer exist there.
+- `occ config:app:set joplinnc lock_refresh_seconds` (default 60) sets how often long changes renew the Joplin sync lock.
+- ESLint with Nextcloud's rules (`npm run lint`, also in CI).
+- Tests: unit tests for the sync (mark and sweep), the sealed storage, the app settings, the own-files folder, the credential store, the error translation, the translations, `api.js` and the editor; a `folder` integration scenario; integration checks for an older version arriving after a save, the sync lock renewal, mark and sweep, encryption turned on in a Joplin app, and browser checks (diagram saving and its error, editor preview links and scroll position, the "only the first notes" hint, the error on a failed first load, the `http://` warning).
+
+### Fixed
+- Search words in the open note are marked once typing pauses instead of on every key.
+- Reloading the page with a note open removed the note from the address, so a second reload or a bookmark showed the list only.
+
 ## 0.10.1 – 2026-12-19
 
 ### Changed

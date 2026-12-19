@@ -60,17 +60,17 @@ export default {
 	data() {
 		return { open: this.expand.has(this.folder.id), mdiDeleteOutline, mdiFolderOutline }
 	},
+	computed: {
+		children() {
+			return this.all.filter((f) => f.parentId === this.folder.id)
+		},
+	},
 	watch: {
 		expand(ids) {
 			if (ids.has(this.folder.id)) this.open = true
 		},
 	},
 	methods: { t },
-	computed: {
-		children() {
-			return this.all.filter((f) => f.parentId === this.folder.id)
-		},
-	},
 }
 </script>
 

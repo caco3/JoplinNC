@@ -53,7 +53,7 @@ export function buildVersions(revisions) {
 			try {
 				version.title = applyTextPatch(parent?.title ?? '', rev.titleDiff)
 				version.body = applyTextPatch(parent?.body ?? '', rev.bodyDiff)
-			} catch (e) {
+			} catch {
 				version.error = true
 			}
 		}

@@ -26,7 +26,7 @@
 				<em>{{ t('The default editor is loaded from diagrams.net; diagrams stay in the browser. You can run your own copy, for example with the jgraph/drawio Docker image.') }}</em>
 			</p>
 			<p>
-				<label for="joplinnc-sync-interval">{{ t('Background sync every … minutes') }}</label><br>
+				<label for="joplinnc-sync-interval">{{ t('Background sync every … minutes') }}</label><br>
 				<input id="joplinnc-sync-interval"
 					v-model="syncInterval"
 					type="number"
@@ -40,7 +40,10 @@
 				<button type="submit" class="primary" :disabled="saving">
 					{{ t('Save') }}
 				</button>
-				<span v-if="message" class="joplinnc-admin__message" :class="{ 'joplinnc-admin__message--error': error }" role="status">{{ message }}</span>
+				<span v-if="message"
+					class="joplinnc-admin__message"
+					:class="{ 'joplinnc-admin__message--error': error }"
+					role="status">{{ message }}</span>
 			</p>
 		</form>
 	</div>

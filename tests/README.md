@@ -4,6 +4,7 @@
 |---|---|---|---|
 | PHP unit tests | `tests/Unit/` | CI (PHP 8.2, 8.3, 8.4) | `vendor/bin/phpunit` |
 | JavaScript unit tests | `tests/js/` | CI | `npm test` |
+| Lint (ESLint, Nextcloud rules) | `src/`, `tests/` | CI | `npm run lint` |
 | Integration tests | `tests/integration/` | CI (workflow "Integration") | `tests/integration/run.sh` |
 | Round trip on real sync data | `tests/roundtrip.php` | by hand | `php tests/roundtrip.php <folder>` |
 
@@ -35,22 +36,66 @@ All test data is invented. Never add real notes.
 - encrypt round trip and format; tampered data is rejected
 - older SJCL methods (1a, 1b, 3) and an SJCL4 master key; a huge SJCL iteration count is rejected at once
 - encrypted item layout is byte-identical to Joplin's
-- database seal (encryption at rest)
+- database seal (encryption at rest); a sealed value opens only for its row and column; the old seal format is recognised but not opened
+
+**SealedStorageTest**: decrypted notes stored sealed (`E2eeSession`, `ItemRepository`)
+- sealing needs an unlocked session; a value opens only with its item id and column, never without the row
+- meta opened with its row; nothing readable when locked or for another user
+- a session unlocked before the seal format changed counts as locked
+- 4-byte characters escaped without utf8mb4
+
+**SyncServiceTest**: sync into the local store, with in-memory fakes for the target and the database
+- a full read of a Joplin Server removes local items that are gone (mark and sweep), only after the last page, also across several syncs
+- an incremental sync does not sweep; `resyncRequired` starts a full read with sweep
+- items changed locally while the full read runs are kept; items deleted in the full delta are removed
+- WebDAV: a full read removes local items that are gone; deletions are taken from the listing
+- reset forgets the sweep state
+
+**NextcloudFolderClientTest**: sync folder in the own Nextcloud files, with a fake file tree
+- reads info.json, items and attachments; the listing has files with ETags but no folders
+- writes (creating `.resource/` when needed) and deletes
+- only Joplin item names accepted; a missing folder is reported
+- paths normalised; paths leaving the folder (`..`, control characters) rejected
+
+**CredentialStoreTest**
+- password stored encrypted; the own-files folder needs no password and keeps none; unknown kind counts as Joplin Server; clear removes everything
+
+**TranslateErrorsMiddlewareTest**
+- `error` messages translated at any depth of a JSON response; unknown messages and other responses unchanged
 
 **WebDavClientTest**
 - listing has files only; falls back to the modification time without ETag
 - invalid XML rejected; external XML entities ignored
 
+**WriteServiceTest**: writes to the sync target, with a fake target and database
+- an update is uploaded newer than the remote version, under the sync lock (released also after errors)
+- text changed in another app since the note was opened: own text uploaded as a conflict copy (`is_conflict`, `conflict_original_id`), the other version kept; other changes, or the same text, are no conflict
+- note deleted elsewhere: an edit becomes a conflict copy, otherwise 404
+- nothing written to a locked encrypted target (423), a target not set up or of another sync version (409); lock held by an upgrade reported; invalid ids rejected
+
+**AppLifecycleTest**
+- background job syncs every connected user, survives one user's failure, uses the admin's interval
+- admin settings saved and validated (400 on an invalid address)
+- uninstalling deletes the items, the app data folders and all settings (also without the table)
+- a deleted user's local copy is removed
+
 **AppSettingsTest**
 - draw.io address validation; origin for the Content Security Policy
+- defaults; stored values kept in range (sync interval, lock renewal); unsafe stored draw.io address turns diagrams off; setters validate
 
 ## JavaScript unit tests (`tests/js/`)
 
-**renderer.test.js**: Markdown, checklists and math; scripts, event handlers and `javascript:` links removed; attachments linked through the app
+**renderer.test.js**: Markdown, checklists and math; code blocks and front matter highlighted; scripts, event handlers and `javascript:` links removed; attachments linked through the app; highlight.js and KaTeX stay unloaded (code and maths as text) until a note needs them
+
+**api.test.js**: app routes and query parameters; server errors become an Error with message and status; network errors (status 0); attachment upload as a form
+
+**editor.test.js**: text and change events; placeholder; replace all (counting only real changes); pasted files handed to the caller, pasted text left to the editor
 
 **revisions.test.js**: same JSON format as Joplin; empty and legacy patches; each version rebuilt from its parent chain; missing parent (history limit); encrypted revisions and their descendants marked; diff against the newest revision; nothing saved when unchanged; first revision of a note
 
 **drawio.test.js**: links written like the Joplin draw.io plugin; diagrams found but not other images; only links to the edited diagram replaced; resource id of a clicked diagram
+
+**l10n.test.js**: every UI string translated in each language; placeholders kept; generated `.js` files up to date
 
 **util.test.js**: tick and untick the n-th checklist item (skipping code blocks, changing nothing else); overdue to-dos; byte sizes; Joplin note links (escaping, fallback to the id)
 
@@ -69,7 +114,7 @@ It also adds three notes with draw.io diagrams in the format of the Joplin draw.
 - **Diagram complex**: two pages, a swimlane, a decision, umlauts, emoji and HTML labels (SVG), plus a diagram saved as PNG
 - **Diagram with picture**: a diagram that contains a PNG picture
 
-The same scenario runs against three sync targets:
+The same scenario runs against these sync targets:
 
 | Scenario | Sync target |
 |---|---|
@@ -77,11 +122,12 @@ The same scenario runs against three sync targets:
 | `joplinserver-e2ee` | Joplin Server, second account with Joplin end-to-end encryption (master password `Test-Master-1`) |
 | `webdav` | WebDAV folder in Nextcloud |
 | `webdav-e2ee` | WebDAV folder with Joplin end-to-end encryption (master password `Test-Master-1`) |
+| `folder` | Folder in the admin's own Nextcloud files, read through the file API (the terminal app syncs to it over WebDAV) |
 
 Checks in each scenario:
 
 1. **Setup**: app enabled, installed version matches `info.xml`, sync target seeded (for `joplinserver-e2ee` also the second account is created)
-2. **Connect and sync**: URLs with credentials or a query are rejected; connection test passes; first sync completes without error
+2. **Connect and sync**: URLs with credentials or a query are rejected (`folder`: paths leaving the own files rejected, a missing folder fails the test); connection test passes; first sync completes without error
 3. **E2EE only**: encrypted target detected and notes locked; no notes listed while locked; wrong master password rejected (403); unlock decrypts everything
 4. **Seeded data in JoplinNC**: notebook hierarchy; all seeded notes; note in the trash; Markdown content (umlauts, emoji, table, checklist); tag; to-do with due date; completed to-do; long note; note in sub-notebook; both attachments served unchanged (SHA-256), the image inline with its type and the CSV as an `application/octet-stream` download; full-text search
 5. **draw.io diagrams**: links in plugin format; every diagram served unchanged with the right type (SVG, PNG); the embedded diagram is kept (SVG `content` attribute, PNG text chunk); the embedded PNG picture and both pages of the complex diagram are there
@@ -89,8 +135,13 @@ Checks in each scenario:
 7. **Changes arrive in Joplin** (terminal app syncs and reads them): created note; edited title and body; completed to-do; moved note; tag; trashed note; permanently deleted note gone; new notebook; attachment downloaded and readable; edited diagram linked and downloaded unchanged
 8. **Changes in Joplin arrive in JoplinNC**: changed note; new note; deleted note gone
 9. **Conflict**: editing an outdated note keeps the own text as a conflict copy; copy in the Conflicts view; the other version stays in the note; Joplin sees the copy as a conflict
-10. **E2EE only**: database holds no plain text of the notes; lock; nothing readable after locking; writing refused while locked (423)
-11. **Disconnect**: connection settings removed; no notes listed; database rows, stored credentials, sync state and attachment cache deleted; the sync target is unchanged (fingerprint of all items on Joplin Server, or of all files and ETags in the WebDAV folder, before and after)
+10. **Older version**: the sync target gets an older version of a note just saved in JoplinNC (written there directly); the sync completes and shows what the target holds
+11. **Sync lock renewal**: a notebook with 25 notes is trashed with the lock renewed before every note (`lock_refresh_seconds` 0); Joplin sees the notes in the trash
+12. **Mark and sweep**: a stray local note (a copied database row) is removed by a full re-read, all other notes stay; with E2EE, the copied sealed values cannot be read in the other row
+13. **Browser** (`webdav` only, `browser.mjs`, Chrome or Chromium via puppeteer-core, user language British English; `BROWSER=0` skips it): code highlighted, maths and diagram shown; the opened note stays in the address after loading; search words marked; saving a diagram from the note view with a fake draw.io editor (new attachment linked, draw.io data kept), and the error in the editor when the upload fails (note unchanged); editor preview: link to a heading scrolls, external link opens outside the preview, scroll position kept while typing; hint when only the first notes are listed; error when the first load fails; warning for an `http://` sync target; no script errors
+14. **E2EE only**: database holds no plain text of the notes; lock; nothing readable after locking; writing refused while locked (423)
+15. **Encryption turned on in Joplin** (scenarios without E2EE): detected; no notes listed until unlocked; the plain copies are gone from the database; unlock; notes readable again
+16. **Disconnect**: connection settings removed; no notes listed; database rows, stored credentials, sync state and attachment cache deleted; the sync target is unchanged (fingerprint of all items on Joplin Server, or of all files and ETags in the WebDAV folder, before and after)
 
 The report is written to `tests/integration/results/results.md` (in CI: job summary and artifact). On failure the container logs and the Nextcloud log are saved there too.
 
@@ -106,4 +157,4 @@ SKIP_PACKAGE=1 tests/integration/run.sh  # use the existing build/joplinnc
 - Joplin desktop and terminal app read every change made by JoplinNC (notes, to-dos, tags, notebooks, attachments, draw.io diagrams, revisions, encrypted items)
 - `tests/roundtrip.php` on a full Joplin Server backup: every item written back byte for byte
 - E2EE on a test VM: all items of the encrypted test target decrypted; a 3-block attachment written by JoplinNC decrypted by `joplin e2ee decrypt-file`
-- Browser tests with Puppeteer: unlock screen, editor, history, links and backlinks, phone layout
+- Browser tests with Puppeteer: unlock screen, editor, history, links and backlinks, phone layout (the README screenshots, `screenshots.sh`)

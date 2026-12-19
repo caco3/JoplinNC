@@ -17,7 +17,10 @@
 			<p v-else-if="!results.length" class="note-link__empty">
 				{{ t('No notes found') }}
 			</p>
-			<ul ref="list" class="note-link__list" role="listbox" :aria-label="t('Notes')">
+			<ul ref="list"
+				class="note-link__list"
+				role="listbox"
+				:aria-label="t('Notes')">
 				<li v-for="(note, i) in results"
 					:key="note.id"
 					role="option"
@@ -83,7 +86,7 @@ export default {
 				if (seq !== this.seq) return
 				this.results = notes.filter((n) => n.id !== this.excludeId).slice(0, MAX_RESULTS)
 				this.active = 0
-			} catch (e) {
+			} catch {
 				if (seq === this.seq) this.results = []
 			} finally {
 				if (seq === this.seq) this.loading = false

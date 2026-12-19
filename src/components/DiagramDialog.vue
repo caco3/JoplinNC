@@ -1,16 +1,16 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
 	<Teleport to="body">
-	<div class="diagram-dialog" role="dialog" :aria-label="t('Diagram editor')">
-		<iframe ref="frame"
-			class="diagram-dialog__frame"
-			:src="frameUrl"
-			:title="t('Diagram editor')" />
-		<div v-if="busy" class="diagram-dialog__busy">
-			<NcLoadingIcon :size="44" />
-			<span>{{ busy }}</span>
+		<div class="diagram-dialog" role="dialog" :aria-label="t('Diagram editor')">
+			<iframe ref="frame"
+				class="diagram-dialog__frame"
+				:src="frameUrl"
+				:title="t('Diagram editor')" />
+			<div v-if="busy" class="diagram-dialog__busy">
+				<NcLoadingIcon :size="44" />
+				<span>{{ busy }}</span>
+			</div>
 		</div>
-	</div>
 	</Teleport>
 </template>
 
@@ -82,32 +82,32 @@ export default {
 				return
 			}
 			switch (msg?.event) {
-			case 'init':
-				this.busy = ''
-				this.post({ action: 'load', xml: this.data, autosave: 0, modified: 'unsavedChanges', title: '' })
-				break
-			case 'save':
-				this.exitAfterSave = !!msg.exit
-				this.post({ action: 'export', format: this.format, xml: msg.xml, spinKey: 'saving', border: 0, scale: 1 })
-				break
-			case 'export':
-				this.busy = t('Saving the diagram…')
-				try {
-					await this.save(msg.data)
+				case 'init':
 					this.busy = ''
-					if (this.exitAfterSave) {
-						this.$emit('close')
-					} else {
-						this.post({ action: 'status', messageKey: 'allChangesSaved', modified: false })
+					this.post({ action: 'load', xml: this.data, autosave: 0, modified: 'unsavedChanges', title: '' })
+					break
+				case 'save':
+					this.exitAfterSave = !!msg.exit
+					this.post({ action: 'export', format: this.format, xml: msg.xml, spinKey: 'saving', border: 0, scale: 1 })
+					break
+				case 'export':
+					this.busy = t('Saving the diagram…')
+					try {
+						await this.save(msg.data)
+						this.busy = ''
+						if (this.exitAfterSave) {
+							this.$emit('close')
+						} else {
+							this.post({ action: 'status', messageKey: 'allChangesSaved', modified: false })
+						}
+					} catch (e) {
+						this.busy = ''
+						this.post({ action: 'dialog', title: t('Could not save the diagram'), message: e.message, button: 'OK' })
 					}
-				} catch (e) {
-					this.busy = ''
-					this.post({ action: 'dialog', title: t('Could not save the diagram'), message: e.message, button: 'OK' })
-				}
-				break
-			case 'exit':
-				this.$emit('close')
-				break
+					break
+				case 'exit':
+					this.$emit('close')
+					break
 			}
 		},
 	},

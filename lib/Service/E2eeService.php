@@ -146,17 +146,18 @@ class E2eeService {
 			throw new JoplinCryptoException('Wrong master password.', 'wrongPassword');
 		}
 
-		// The database seal depends on the active master key: when that changed, read all
-		// encrypted items again.
+		// The database seal depends on the active master key and the seal format: when one of
+		// them changed, read all encrypted items again.
 		$sealedWith = $this->userConfig->getValueString($userId, Application::APP_ID, self::DATA_KEY_ID, '', true);
-		if ($sealedWith !== '' && $sealedWith !== $active) {
+		$sealNow = 'v' . E2eeSession::SEAL_VERSION . ':' . $active;
+		if ($sealedWith !== '' && $sealedWith !== $sealNow) {
 			// A sync running now would save its cursor over the reset below (SyncService::EPOCH).
 			$this->userConfig->setValueString($userId, Application::APP_ID, SyncService::EPOCH, bin2hex(random_bytes(8)), true);
 			$this->items->deleteEncrypted($userId);
 			$this->userConfig->setValueString($userId, Application::APP_ID, 'cursor', '', true);
 			$this->targetState->clear($userId);
 		}
-		$this->userConfig->setValueString($userId, Application::APP_ID, self::DATA_KEY_ID, $active, true);
+		$this->userConfig->setValueString($userId, Application::APP_ID, self::DATA_KEY_ID, $sealNow, true);
 		$this->session->store($userId, $keys, $active, E2eeSession::deriveDataKey($keys[$active], $userId));
 	}
 

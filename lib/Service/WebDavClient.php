@@ -15,7 +15,7 @@ use OCP\Http\Client\IResponse;
  * in one folder. There is no delta API: changes are found by listing the folder (PROPFIND, depth 1)
  * and comparing ETags with the previous listing.
  */
-class WebDavClient implements SyncTarget {
+class WebDavClient implements FolderTarget {
 	private const TIMEOUT = 30;
 
 	private string $baseUrl;

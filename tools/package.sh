@@ -10,7 +10,7 @@ rm -rf build/joplinnc && mkdir -p build/joplinnc
 rsync -a \
 	--exclude '.git*' --exclude '.github' --exclude 'build' --exclude 'node_modules' --exclude 'vendor' --exclude 'src' \
 	--exclude 'tests' --exclude 'tools' --exclude 'docs' --exclude '*.md' --exclude 'package*.json' --exclude 'composer.*' \
-	--exclude 'phpunit.xml' --exclude '.phpunit.cache' --exclude '*.map' --exclude 'vite.config.js' --exclude 'vitest.config.js' \
+	--exclude 'phpunit.xml' --exclude '.phpunit.cache' --exclude '*.map' --exclude 'vite.config.js' --exclude 'vitest.config.js' --exclude 'vite.lazy.js' --exclude 'eslint.config.mjs' \
 	./ build/joplinnc/
 cp README.md CHANGELOG.md SECURITY.md LICENSE build/joplinnc/
 tar -czf "build/joplinnc-$VERSION.tar.gz" -C build joplinnc

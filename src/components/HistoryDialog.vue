@@ -135,7 +135,7 @@ export default {
 				const { nextcloudTheme, renderNote } = await import('../renderer.js')
 				const html = await renderNote({ ...this.note, body: entry.body }, nextcloudTheme())
 				if (this.selectedId === id) this.html = html
-			} catch (e) {
+			} catch {
 				if (this.selectedId === id) this.html = ''
 			}
 		},

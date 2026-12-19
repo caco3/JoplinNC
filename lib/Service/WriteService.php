@@ -31,8 +31,6 @@ class WriteService {
 	private array $encrypted = [];
 	/** Lock client type "desktop": JoplinNC behaves like a desktop client. */
 	private const LOCK_CLIENT_TYPE = 1;
-	/** Joplin Server drops a lock after 3 minutes; renew it well before (see keepLock()). */
-	private const LOCK_REFRESH_SECONDS = 60;
 	/** @var array<string, float> user id => when the sync lock was last acquired */
 	private array $lockedAt = [];
 
@@ -43,6 +41,7 @@ class WriteService {
 		private ItemRepository $items,
 		private IUserConfig $userConfig,
 		private E2eeService $e2ee,
+		private AppSettings $settings,
 	) {
 	}
 
@@ -496,7 +495,8 @@ class WriteService {
 		if (function_exists('set_time_limit')) {
 			@set_time_limit(120);
 		}
-		if (microtime(true) - ($this->lockedAt[$userId] ?? 0) < self::LOCK_REFRESH_SECONDS) {
+		// Joplin Server drops a lock after 3 minutes; renew it well before.
+		if (microtime(true) - ($this->lockedAt[$userId] ?? 0) < $this->settings->lockRefreshSeconds()) {
 			return;
 		}
 		$this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->acquireLock(self::LOCK_SYNC, self::LOCK_CLIENT_TYPE, $this->clientId($userId)));
@@ -628,8 +628,8 @@ class WriteService {
 	/** The locally cached version of an item in parsed form (used when the remote one is gone). */
 	private function localItem(array $row): array {
 		$item = $this->items->meta($row);
-		$item['title'] = $this->items->dec($row['title']);
-		$item['body'] = $this->items->dec($row['body']);
+		$item['title'] = $this->items->field($row, 'title');
+		$item['body'] = $this->items->field($row, 'body');
 		$item['type_'] = (int)$row['item_type'];
 		return $item;
 	}

@@ -20,8 +20,14 @@ use OCP\IUserSession;
  */
 class E2eeSession {
 	private const KEY = 'joplinnc_e2ee';
-	/** Marks a sealed database value: private-use character + version. */
-	public const SEAL_PREFIX = "\u{E001}v1:";
+	/** Starts every sealed database value: private-use character + "v" + version. */
+	private const SEAL_MARK = "\u{E001}v";
+	/**
+	 * Current format. v2 binds each value to its row and column (associated data), so a
+	 * value cannot be moved to another row; v1 (0.8 to 0.10) did not and is no longer opened.
+	 */
+	public const SEAL_VERSION = 2;
+	public const SEAL_PREFIX = self::SEAL_MARK . '2:';
 
 	private ?array $cache = null;
 
@@ -33,7 +39,7 @@ class E2eeSession {
 
 	/** @param array<string, string> $keys master key id => decrypted master key (hex) */
 	public function store(string $userId, array $keys, string $activeKeyId, string $dataKey): void {
-		$this->cache = ['uid' => $userId, 'keys' => $keys, 'active' => $activeKeyId, 'dataKey' => base64_encode($dataKey)];
+		$this->cache = ['uid' => $userId, 'keys' => $keys, 'active' => $activeKeyId, 'dataKey' => base64_encode($dataKey), 'seal' => self::SEAL_VERSION];
 		$this->session->set(self::KEY, $this->cache);
 	}
 
@@ -71,37 +77,52 @@ class E2eeSession {
 	}
 
 	public static function isSealed(?string $value): bool {
-		return $value !== null && str_starts_with($value, self::SEAL_PREFIX);
+		// Any version: a value of an older format must not be taken for plain text.
+		return $value !== null && str_starts_with($value, self::SEAL_MARK);
 	}
 
-	public function seal(string $plain): string {
+	/** Where a sealed value belongs: its item and column (the user is part of the key). */
+	public static function context(string $itemId, string $column): string {
+		return $itemId . '/' . $column;
+	}
+
+	public function seal(string $plain, string $context): string {
 		$key = $this->dataKey();
 		if ($key === null) {
 			throw new JoplinCryptoException('The notes are locked.', 'locked');
 		}
-		return self::sealWith($key, $plain);
+		return self::sealWith($key, $plain, $context);
 	}
 
-	/** Opens a sealed value; null when locked or the value cannot be opened. */
-	public function open(string $sealed): ?string {
+	/** Opens a sealed value; null when locked or the value cannot be opened here. */
+	public function open(string $sealed, string $context): ?string {
 		$key = $this->dataKey();
-		return $key === null ? null : self::openWith($key, $sealed);
+		return $key === null ? null : self::openWith($key, $sealed, $context);
 	}
 
-	public static function sealWith(string $key, string $plain): string {
+	/** AES-256-GCM; $context (see context()) is authenticated as associated data. */
+	public static function sealWith(string $key, string $plain, string $context): string {
 		$iv = random_bytes(12);
 		$tag = '';
-		$ct = openssl_encrypt($plain, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, 'joplinnc', 16);
+		$ct = openssl_encrypt($plain, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, self::aad($context), 16);
 		return self::SEAL_PREFIX . base64_encode($iv . $ct . $tag);
 	}
 
-	public static function openWith(string $key, string $sealed): ?string {
+	/** Null for a wrong key, a value sealed for another row or column, or an old format. */
+	public static function openWith(string $key, string $sealed, string $context): ?string {
+		if (!str_starts_with($sealed, self::SEAL_PREFIX)) {
+			return null;
+		}
 		$raw = base64_decode(substr($sealed, strlen(self::SEAL_PREFIX)), true);
 		if ($raw === false || strlen($raw) < 28) {
 			return null;
 		}
-		$plain = openssl_decrypt(substr($raw, 12, -16), 'aes-256-gcm', $key, OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, -16), 'joplinnc');
+		$plain = openssl_decrypt(substr($raw, 12, -16), 'aes-256-gcm', $key, OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, -16), self::aad($context));
 		return $plain === false ? null : $plain;
+	}
+
+	private static function aad(string $context): string {
+		return 'joplinnc-v' . self::SEAL_VERSION . '|' . $context;
 	}
 
 	private function data(string $userId): ?array {
@@ -109,7 +130,10 @@ class E2eeSession {
 			$value = $this->session->get(self::KEY);
 			$this->cache = is_array($value) ? $value : [];
 		}
-		if (($this->cache['uid'] ?? null) !== $userId || empty($this->cache['keys'])) {
+		// A session unlocked before an update to the seal format counts as locked: unlocking
+		// again re-reads the encrypted items in the new format (E2eeService::unlock).
+		if (($this->cache['uid'] ?? null) !== $userId || empty($this->cache['keys'])
+			|| ($this->cache['seal'] ?? 1) !== self::SEAL_VERSION) {
 			return null;
 		}
 		return $this->cache;

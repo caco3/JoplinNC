@@ -1,6 +1,6 @@
 # JoplinNC
 
-Read and edit your **Joplin** notes inside Nextcloud, from Joplin Server or a WebDAV / Nextcloud sync folder.
+Read and edit your **Joplin** notes inside Nextcloud, from Joplin Server, a WebDAV sync folder or the Joplin sync folder in your own Nextcloud files.
 
 JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcloud syncs your notes from your Joplin sync target in the background and keeps them in its database. The browser only shows them. So the app opens instantly in any browser, including on public computers, and leaves no copy of your notes behind.
 
@@ -33,7 +33,8 @@ JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcl
 
 ## Features
 
-- Syncs with **Joplin Server** or a **WebDAV / Nextcloud** sync folder (the same one your Joplin apps use)
+- Syncs with **Joplin Server**, a **WebDAV / Nextcloud** sync folder, or reads the Joplin sync folder **directly from your Nextcloud files** (the same one your Joplin apps use)
+- English and German (informal and formal)
 - Notebook tree, note list and note side by side, like the Joplin desktop app (one pane on phones)
 - Notes rendered with Joplin's own renderer: Markdown, tables, code highlighting, math (KaTeX), checklists, images and attachments
 - Search across all notes, with matches highlighted in the note
@@ -131,6 +132,7 @@ The Joplin web app can be put behind your own reverse proxy login. Joplix needs 
 - A Joplin sync target the Nextcloud server can reach (Joplin sync data version 3, i.e. Joplin 2.x and later):
   - **Joplin Server**: its URL, e-mail and password
   - **WebDAV / Nextcloud**: the WebDAV URL of the folder Joplin syncs to (for a Nextcloud: `https://cloud.example.com/remote.php/dav/files/<user>/<folder>`), user name and password (an app password if you use two-factor authentication). It can be this same Nextcloud
+  - **Folder in my files**: if your Joplin apps sync to this same Nextcloud, just the folder in your files (e.g. `/Joplin`). JoplinNC reads it through Nextcloud's file API: no password, no HTTP requests, faster than WebDAV
 - With end-to-end encryption: all Joplin apps on version 3.1 or later (JoplinNC writes with Joplin's current encryption methods)
 - If the sync target is on a local network address (e.g. `192.168.x.x`, or `localhost` for this same Nextcloud behind a local name), the Nextcloud admin must allow that: `occ config:system:set allow_local_remote_servers --value true --type boolean`. Nextcloud blocks such connections by default to protect against server-side request forgery.
 
@@ -146,10 +148,10 @@ The same with occ: `occ config:app:set joplinnc drawio_url --value https://drawi
 ## Roadmap
 
 - [x] **End-to-end encryption**: read and write encrypted notes, master password per session (like KeePassNC)
-- [ ] **Joplin sync folder in the same Nextcloud** read directly through Nextcloud's file API (works today over WebDAV; directly it would need no password and be faster)
+- [x] **Joplin sync folder in the same Nextcloud** read directly through Nextcloud's file API (no password, faster than WebDAV)
 - [x] Note history (Joplin revisions): view and restore older versions
 - [x] Insert links to other notes; show backlinks
-- [ ] Translations
+- [x] Translations: German (`de` informal, `de_DE` formal); more languages welcome, see [l10n/README.md](l10n/README.md)
 - [ ] Release on the Nextcloud App Store (prepared, see [docs/APPSTORE.md](docs/APPSTORE.md))
 
 ### Open todos
@@ -157,19 +159,19 @@ The same with occ: `occ config:app:set joplinnc drawio_url --value https://drawi
 From the code review and security audit of December 2026; the other findings are fixed (see [CHANGELOG.md](CHANGELOG.md)).
 
 **Sync**
-- [ ] After a full re-read of the sync target (`SCAN_VERSION`, `resyncRequired`), remove local items that no longer exist there (mark and sweep); today only deletions reported by the delta or the WebDAV listing are applied.
-- [ ] Bind each sealed database value to its row (user, item id, column) as associated data, so sealed values cannot be swapped between rows by someone with database access.
-- [ ] Warn when a sync target is set up with `http://` instead of `https://` (the Joplin password or session id travels in clear).
+- [x] After a full re-read of the sync target (`SCAN_VERSION`, `resyncRequired`), remove local items that no longer exist there (mark and sweep); today only deletions reported by the delta or the WebDAV listing are applied.
+- [x] Bind each sealed database value to its row (user, item id, column) as associated data, so sealed values cannot be swapped between rows by someone with database access.
+- [x] Warn when a sync target is set up with `http://` instead of `https://` (the Joplin password or session id travels in clear).
 
 **Tests**
-- [ ] Integration checks for: turning on end-to-end encryption in a Joplin app (plain copies are removed), the sync lock renewal while trashing a large notebook, a sync that sees an older version of a note just saved in JoplinNC.
-- [ ] Browser tests for: saving a diagram from the note view (and its error), the "only the first 1000 notes" hint, links and scroll position in the editor preview, the error shown when the first load fails.
-- [ ] Unit test coverage is low outside the parser, serializer and crypto (≈ 15 % of PHP lines; controllers, `ItemRepository`, `SyncService` and `WriteService` are only covered by the integration tests, which reach ≈ 73 % of PHP lines; not reached at all: the background sync job, the admin settings and the uninstall step). JS: `editor.js` and `api.js` have almost no unit tests, and Vue components cannot be measured yet.
-- [ ] Set up ESLint (there is no `eslint.config.*` yet).
+- [x] Integration checks for: turning on end-to-end encryption in a Joplin app (plain copies are removed), the sync lock renewal while trashing a large notebook, a sync that sees an older version of a note just saved in JoplinNC.
+- [x] Browser tests for: saving a diagram from the note view (and its error), the "only the first 1000 notes" hint, links and scroll position in the editor preview, the error shown when the first load fails.
+- [ ] Unit test coverage is still low outside the parser, serializer, crypto and sync: ≈ 29 % of PHP lines (0.11: `SyncService`, `WriteService` updates and conflicts, sealed storage, settings, background job, uninstall; was 15 %). The controllers and most of `ItemRepository` (SQL) are only covered by the integration tests, which reach ≈ 73 %. Vue components have no unit tests (they are covered by the browser checks of the integration tests).
+- [x] Set up ESLint (`eslint.config.mjs`, Nextcloud's rules; `npm run lint`, in CI).
 
 **Frontend**
-- [ ] Debounce the search highlighting in the note view while typing a search.
-- [ ] The renderer chunk is ≈ 500 KB compressed (mostly Joplin's renderer, KaTeX and highlight.js); load rarely used parts only when a note needs them.
+- [x] Debounce the search highlighting in the note view while typing a search.
+- [x] The renderer chunk is ≈ 500 KB compressed (mostly Joplin's renderer, KaTeX and highlight.js); load rarely used parts only when a note needs them (0.11: highlight.js and KaTeX load on demand; the chunk is now ≈ 242 KB).
 
 **Maintenance**
 - [x] Look at the open Dependabot alerts on GitHub and update the affected npm packages (0.10.1: patched renderer packages via npm `overrides`; the one left, `elliptic`, has no fixed release and is only used by the build).
@@ -181,7 +183,7 @@ JoplinNC is an independent project. It is not affiliated with or endorsed by the
 
 ## Development
 
-This app is developed with AI assistance (Claude), reviewed and tested by a human.
+This app is developed with AI assistance (Claude), reviewed and tested by the author.
 
 ```
 npm ci && npm run build

@@ -111,7 +111,6 @@ if (picture && !hike.body.includes('night.\n\n' + picture[0])) {
 	await api('PUT', '/api/notes/' + hike.id, { baseUpdatedTime: hike.baseUpdatedTime, body })
 }
 
-
 await go(`#/folder/${folder('Projects')}/note/${note('Website relaunch')}`)
 await clickText('.note-view__titlebar button', 'Edit')
 await sleep(2500)

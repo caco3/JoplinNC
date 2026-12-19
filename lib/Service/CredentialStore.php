@@ -22,14 +22,21 @@ class CredentialStore {
 	}
 
 	public function isConfigured(string $userId): bool {
-		return $this->getServerUrl($userId) !== ''
-			&& $this->getEmail($userId) !== ''
-			&& $this->getValue($userId, 'password') !== '';
+		if ($this->getServerUrl($userId) === '' || $this->getEmail($userId) === '') {
+			return false;
+		}
+		// A folder in the user's own files needs no password.
+		return $this->getKind($userId) === SyncTarget::KIND_FOLDER || $this->getValue($userId, 'password') !== '';
 	}
 
-	/** SyncTarget::KIND_JOPLIN_SERVER or SyncTarget::KIND_WEBDAV */
+	/** SyncTarget::KIND_JOPLIN_SERVER, KIND_WEBDAV or KIND_FOLDER */
 	public function getKind(string $userId): string {
-		return $this->getValue($userId, 'target') === SyncTarget::KIND_WEBDAV ? SyncTarget::KIND_WEBDAV : SyncTarget::KIND_JOPLIN_SERVER;
+		return self::kind($this->getValue($userId, 'target'));
+	}
+
+	/** A known target kind; anything else is Joplin Server. */
+	public static function kind(string $value): string {
+		return in_array($value, [SyncTarget::KIND_WEBDAV, SyncTarget::KIND_FOLDER], true) ? $value : SyncTarget::KIND_JOPLIN_SERVER;
 	}
 
 	public function getServerUrl(string $userId): string {
@@ -54,10 +61,13 @@ class CredentialStore {
 
 	/** Saves new settings. An empty password keeps the stored one. */
 	public function save(string $userId, string $serverUrl, string $email, string $password, string $kind = SyncTarget::KIND_JOPLIN_SERVER): void {
-		$this->setValue($userId, 'target', $kind === SyncTarget::KIND_WEBDAV ? SyncTarget::KIND_WEBDAV : SyncTarget::KIND_JOPLIN_SERVER);
+		$this->setValue($userId, 'target', self::kind($kind));
 		$this->setValue($userId, 'server_url', rtrim(trim($serverUrl), '/'));
 		$this->setValue($userId, 'email', trim($email));
-		if ($password !== '') {
+		if (self::kind($kind) === SyncTarget::KIND_FOLDER) {
+			// No password for the own files; do not keep one of an earlier target.
+			$this->userConfig->deleteUserConfig($userId, Application::APP_ID, 'password');
+		} elseif ($password !== '') {
 			$this->setValue($userId, 'password', $this->crypto->encrypt($password));
 		}
 		// Credentials changed: the old session may belong to another account.

@@ -51,6 +51,7 @@ const FENCE_RE = /^\s*(```|~~~)/
 /**
  * Toggles the n-th Markdown checklist item ("- [ ]" / "- [x]") outside code blocks,
  * in the same order as the checkboxes appear in the rendered note.
+ *
  * @return {string|null} the new body, or null if there is no such item
  */
 export function toggleTask(body, index) {

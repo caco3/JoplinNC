@@ -2,7 +2,7 @@
 /**
  * Integration tests: JoplinNC in a real Nextcloud against a real Joplin Server and WebDAV
  * folders, with the Joplin terminal app on the other side. Started by run.sh, which brings
- * up docker-compose.yml first. Usage: node run.mjs [joplinserver] [joplinserver-e2ee] [webdav] [webdav-e2ee]
+ * up docker-compose.yml first. Usage: node run.mjs [joplinserver] [joplinserver-e2ee] [webdav] [webdav-e2ee] [folder]
  *
  * Every check is printed as PASS/FAIL and written to results/results.md.
  */
@@ -12,6 +12,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildVersions, revisionFor } from '../../src/revisions.js'
+import { browserChecks } from './browser.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const NC = `http://localhost:${process.env.JOPLINNC_IT_PORT || 8090}`
@@ -27,6 +28,8 @@ const TARGETS = {
 	'joplinserver-e2ee': { target: 'joplinserver', serverUrl: 'http://joplin:22300', email: 'e2ee@localhost', password: 'E2ee-Pass-1', e2ee: true },
 	webdav: { target: 'webdav', serverUrl: 'http://localhost/remote.php/dav/files/admin/Joplin-webdav', email: NC_USER, password: NC_PASS },
 	'webdav-e2ee': { target: 'webdav', serverUrl: 'http://localhost/remote.php/dav/files/admin/Joplin-webdav-e2ee', email: NC_USER, password: NC_PASS, e2ee: true },
+	// The Joplin terminal app syncs to this folder over WebDAV; JoplinNC reads it directly from the files.
+	folder: { target: 'folder', serverUrl: '/Joplin-folder', email: '', password: '' },
 }
 const SEEDED_NOTES = ['Buy milk', 'Diagram complex', 'Diagram simple', 'Diagram with picture', 'Done task', 'Long note', 'Markdown basics', 'Math and code', 'Meeting notes', 'With image']
 
@@ -42,7 +45,7 @@ function check(name, ok, detail = '') {
 function writeReport() {
 	mkdirSync(join(HERE, 'results'), { recursive: true })
 	const failed = results.filter((r) => !r.ok).length
-	const lines = [`# Integration test results`, '', `${results.length - failed} passed, ${failed} failed (${new Date().toISOString()})`, '',
+	const lines = ['# Integration test results', '', `${results.length - failed} passed, ${failed} failed (${new Date().toISOString()})`, '',
 		'| Scenario | Check | Result |', '| --- | --- | --- |',
 		...results.map((r) => `| ${r.scenario} | ${r.name} | ${r.ok ? '✅' : '❌ ' + r.detail.replace(/\|/g, '\\|').replace(/\n/g, ' ')} |`)]
 	writeFileSync(join(HERE, 'results', 'results.md'), lines.join('\n') + '\n')
@@ -77,7 +80,7 @@ async function fetchRetry(url, options) {
 			return await fetch(url, options)
 		} catch (e) {
 			if (attempt < 3 && e.cause?.code === 'UND_ERR_SOCKET') continue
-			throw new Error(`${options.method} ${url}: ${e.message} (${e.cause?.code || e.cause?.message || e.cause})`)
+			throw new Error(`${options.method} ${url}: ${e.message} (${e.cause?.code || e.cause?.message || e.cause})`, { cause: e })
 		}
 	}
 }
@@ -111,12 +114,13 @@ class Nextcloud {
 		let data
 		try {
 			data = JSON.parse(text)
-		} catch (e) {
+		} catch {
 			data = { error: text.slice(0, 200) }
 		}
 		data.httpStatus = res.status
 		return data
 	}
+
 	get = (path) => this.request('GET', path)
 	post = (path, body) => this.request('POST', path, body)
 	put = (path, body) => this.request('PUT', path, body)
@@ -130,9 +134,11 @@ class Nextcloud {
 		}
 		return last
 	}
+
 	async notes(params = '') {
 		return (await this.get('/api/notes' + params)).notes || []
 	}
+
 	async noteByTitle(title, params = '') {
 		const n = (await this.notes(params)).find((x) => x.title === title)
 		return n ? (await this.get('/api/notes/' + n.id)).note : null
@@ -146,7 +152,9 @@ async function waitFor(url, label) {
 		try {
 			const r = await fetch(url)
 			if (r.ok) return true
-		} catch (e) {}
+		} catch {
+			// not up yet
+		}
 		await sleep(2000)
 	}
 	throw new Error(label + ' did not start')
@@ -173,9 +181,16 @@ async function run(target) {
 	const nc = new Nextcloud()
 
 	// Connect and sync
-	const withUserinfo = await nc.post('/api/connection', { ...cfg, serverUrl: cfg.serverUrl.replace('://', '://someone:secret@') })
-	const withQuery = await nc.post('/api/connection', { ...cfg, serverUrl: cfg.serverUrl + '?x=1' })
-	check('URLs with credentials or a query are rejected', withUserinfo.httpStatus === 400 && withQuery.httpStatus === 400, `${withUserinfo.httpStatus} ${withQuery.httpStatus}`)
+	if (cfg.target === 'folder') {
+		const outside = await nc.post('/api/connection', { ...cfg, serverUrl: '/Joplin-folder/../..' })
+		const missing = await nc.post('/api/connection', { ...cfg, serverUrl: '/No-such-folder' })
+		check('folder paths leaving the own files are rejected', outside.httpStatus === 400, JSON.stringify(outside))
+		check('a missing folder fails the connection test', missing.ok === false && /not found/.test(missing.error || ''), JSON.stringify(missing).slice(0, 200))
+	} else {
+		const withUserinfo = await nc.post('/api/connection', { ...cfg, serverUrl: cfg.serverUrl.replace('://', '://someone:secret@') })
+		const withQuery = await nc.post('/api/connection', { ...cfg, serverUrl: cfg.serverUrl + '?x=1' })
+		check('URLs with credentials or a query are rejected', withUserinfo.httpStatus === 400 && withQuery.httpStatus === 400, `${withUserinfo.httpStatus} ${withQuery.httpStatus}`)
+	}
 	const conn = await nc.post('/api/connection', cfg)
 	check('connect (connection test passes)', conn.ok, JSON.stringify(conn))
 	let sync = await nc.syncAll()
@@ -360,18 +375,73 @@ async function run(target) {
 	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
 	check('Joplin: conflict copy arrives as conflict', /is_conflict: 1/.test(joplin(target, 'cat', '-v', conflict.conflictId)))
 
+	// A sync that sees an older version of a note just saved in JoplinNC: the sync target wins
+	const olderNote = (await nc.get('/api/notes/' + newId)).note
+	const older = await rawItem(cfg, newId)
+	const newer = await nc.put('/api/notes/' + newId, { baseUpdatedTime: olderNote.baseUpdatedTime, body: 'Newer, saved in JoplinNC' })
+	check('older version test: note saved', newer.note?.body === 'Newer, saved in JoplinNC', JSON.stringify(newer).slice(0, 200))
+	await putRawItem(cfg, newId, older)
+	sync = await nc.syncAll()
+	check('sync that sees an older version of a just saved note completes', sync.result?.done && !sync.result.error, JSON.stringify(sync.result))
+	check('older version: what the sync target holds is shown (read again, not skipped)', (await nc.get('/api/notes/' + newId)).note?.body === olderNote.body)
+
+	// Trashing a large notebook renews the sync lock (here before every note)
+	occ('config:app:set', 'joplinnc', 'lock_refresh_seconds', '--value', '0', '--type', 'integer')
+	const big = await nc.post('/api/folders', { title: 'Large notebook' })
+	const bigId = big.folder?.id || big.id
+	const bulk = []
+	for (let i = 1; i <= 25; i++) bulk.push((await nc.post('/api/notes', { parentId: bigId, title: 'Bulk note ' + i, body: 'Bulk ' + i })).note?.id)
+	const trashedBig = await nc.post(`/api/folders/${bigId}/trash`)
+	occ('config:app:delete', 'joplinnc', 'lock_refresh_seconds')
+	check('trash a large notebook, renewing the sync lock for every note', trashedBig.httpStatus === 200 && bulk.every(Boolean), JSON.stringify(trashedBig).slice(0, 200))
+	await cliSync(target)
+	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
+	check('Joplin: notes of the large notebook in the trash', [bulk[0], bulk.at(-1)].every((id) => /deleted_time: [1-9]/.test(joplin(target, 'cat', '-v', id))))
+
+	// Full re-read (mark and sweep): a local item that is not on the sync target is removed
+	const ghostSource = await nc.noteByTitle('Markdown basics')
+	const ghost = 'deadbeef'.repeat(4)
+	copyRow(ghostSource.id, ghost)
+	const ghostBefore = await nc.get('/api/notes/' + ghost)
+	check('sweep test: stray local note visible', ghostBefore.httpStatus === 200, JSON.stringify(ghostBefore).slice(0, 200))
 	if (cfg.e2ee) {
-		const leaked = compose('exec', '-T', '-u', 'www-data', 'nextcloud', 'php', '-r',
-			'$db = new PDO("sqlite:/var/www/html/data/nextcloud.db"); $n = 0;'
-			+ 'foreach ($db->query("select title||coalesce(body,\'\')||coalesce(meta,\'\') from oc_joplinnc_items") as $r) foreach (["Green tea","Hello from JoplinNC","Changed in Joplin","Test Notebook","mountains.png"] as $w) $n += substr_count($r[0], $w);'
-			+ 'echo $n;')
-		check('database holds no plain text of encrypted notes', leaked.trim() === '0', leaked)
+		check('sealed values copied into another row cannot be read', ghostBefore.note?.title === '' && ghostBefore.note?.body === '' && ghostSource.title !== '', JSON.stringify(ghostBefore.note).slice(0, 200))
+	}
+	const listedBefore = (await nc.notes()).length
+	occ('user:setting', NC_USER, 'joplinnc', 'scan_version', '--delete')
+	sync = await nc.syncAll()
+	check('full re-read completes', sync.result?.done && !sync.result.error, JSON.stringify(sync.result))
+	check('full re-read removes the local note that is not on the sync target', (await nc.get('/api/notes/' + ghost)).httpStatus === 404)
+	check('full re-read keeps all other notes', (await nc.notes()).length === listedBefore - 1)
+
+	if (target === 'webdav' && process.env.BROWSER !== '0') {
+		const diagramId = diagramIds((await nc.noteByTitle('Diagram simple'))?.body)[0]
+		await browserChecks({ check, nc: NC, user: NC_USER, password: NC_PASS, occ, folderId: top.id, diagramId })
+	}
+
+	if (cfg.e2ee) {
+		const leaked = plainTextInDatabase()
+		check('database holds no plain text of encrypted notes', leaked === '0', leaked)
 		const lock = await nc.post('/api/e2ee/lock')
 		check('lock', lock.e2ee && !lock.e2ee.unlocked, JSON.stringify(lock))
 		const afterLock = (await nc.get('/api/notes/' + newId)).note
 		check('nothing readable after locking', afterLock?.title === '' && afterLock?.body === '', JSON.stringify(afterLock).slice(0, 120))
 		const write = await nc.post('/api/notes', { parentId: top.id, title: 'x' })
 		check('writing refused while locked', write.httpStatus === 423, JSON.stringify(write))
+	}
+
+	// Encryption turned on later in a Joplin app: the plain copies are removed
+	if (!cfg.e2ee) {
+		joplin(target, 'e2ee', 'enable', '--password', 'Later-Master-1')
+		await cliSync(target)
+		sync = await nc.syncAll()
+		check('encryption turned on in Joplin is detected', sync.e2ee?.enabled && !sync.e2ee.unlocked, JSON.stringify(sync.e2ee))
+		check('encryption turned on: no notes listed until unlocked', (await nc.notes()).length === 0)
+		const leaked = plainTextInDatabase()
+		check('encryption turned on: plain copies removed from the database', leaked === '0', leaked)
+		const unlocked = await nc.post('/api/e2ee/unlock', { password: 'Later-Master-1' })
+		check('encryption turned on: unlock', unlocked.e2ee?.unlocked && unlocked.e2ee.pending === 0, JSON.stringify(unlocked.e2ee))
+		check('encryption turned on: notes readable after unlocking', (await nc.noteByTitle('Markdown basics'))?.body.includes('äöü'))
 	}
 
 	// Disconnect: everything local is deleted, the sync target stays untouched
@@ -420,7 +490,7 @@ async function cliResource(target, cfg, id, ext) {
 /** Fingerprint of everything on the sync target (names and change dates), read without JoplinNC. */
 async function remoteSnapshot(cfg) {
 	if (cfg.target === 'joplinserver') return compose('exec', '-T', 'cli', 'node', '/seed/server-snapshot.mjs', cfg.email, cfg.password).trim()
-	const folder = NC + new URL(cfg.serverUrl).pathname
+	const folder = NC + davPath(cfg)
 	const lines = []
 	for (const sub of ['/', '/.resource/']) {
 		const res = await fetchRetry(folder + sub, {
@@ -433,6 +503,46 @@ async function remoteSnapshot(cfg) {
 		}
 	}
 	return lines.sort().join('\n')
+}
+
+/** Occurrences of words of the test notes in the stored items (title, body, meta); '0' when encrypted. */
+function plainTextInDatabase() {
+	return compose('exec', '-T', '-u', 'www-data', 'nextcloud', 'php', '-r',
+		'$db = new PDO("sqlite:/var/www/html/data/nextcloud.db"); $n = 0;'
+		+ 'foreach ($db->query("select title||coalesce(body,\'\')||coalesce(meta,\'\') from oc_joplinnc_items") as $r) foreach (["Green tea","Hello from JoplinNC","Changed in Joplin","Test Notebook","mountains.png"] as $w) $n += substr_count($r[0], $w);'
+		+ 'echo $n;').trim()
+}
+
+/** Copies a stored item to another item id (a local item that does not exist on the sync target). */
+function copyRow(fromId, toId) {
+	compose('exec', '-T', '-u', 'www-data', 'nextcloud', 'php', '-r',
+		'$db = new PDO("sqlite:/var/www/html/data/nextcloud.db");'
+		+ `$r = $db->query("select * from oc_joplinnc_items where item_id = '${fromId}'")->fetch(PDO::FETCH_ASSOC);`
+		+ `unset($r["id"]); $r["item_id"] = "${toId}"; $r["updated_time"] = 1; $cols = array_keys($r);`
+		+ '$db->prepare("insert into oc_joplinnc_items (" . implode(",", $cols) . ") values (" . implode(",", array_fill(0, count($cols), "?")) . ")")->execute(array_values($r));')
+}
+
+/** WebDAV path of a WebDAV or own-files sync folder. */
+function davPath(cfg) {
+	return cfg.target === 'folder' ? `/remote.php/dav/files/${NC_USER}${cfg.serverUrl}` : new URL(cfg.serverUrl).pathname
+}
+
+/** Raw sync item <id>.md as stored on the sync target, read without JoplinNC. */
+async function rawItem(cfg, id) {
+	if (cfg.target === 'joplinserver') {
+		return Buffer.from(compose('exec', '-T', 'cli', 'node', '/seed/server-item.mjs', cfg.email, cfg.password, 'get', id + '.md').trim(), 'base64')
+	}
+	const res = await fetchRetry(`${NC}${davPath(cfg)}/${id}.md`, { method: 'GET', headers: { Authorization: 'Basic ' + Buffer.from(`${NC_USER}:${NC_PASS}`).toString('base64') } })
+	return Buffer.from(await res.arrayBuffer())
+}
+
+/** Writes a raw sync item <id>.md to the sync target, as another Joplin app would. */
+async function putRawItem(cfg, id, content) {
+	if (cfg.target === 'joplinserver') {
+		execFileSync('docker', ['compose', '-f', join(HERE, 'docker-compose.yml'), 'exec', '-T', 'cli', 'node', '/seed/server-item.mjs', cfg.email, cfg.password, 'put', id + '.md'], { input: content.toString('base64') })
+		return
+	}
+	await fetchRetry(`${NC}${davPath(cfg)}/${id}.md`, { method: 'PUT', headers: { Authorization: 'Basic ' + Buffer.from(`${NC_USER}:${NC_PASS}`).toString('base64') }, body: content })
 }
 
 /** Runs one SQL query against the Nextcloud SQLite database and returns the first column of the first row. */

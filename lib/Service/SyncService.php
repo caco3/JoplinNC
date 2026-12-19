@@ -21,6 +21,11 @@ use Psr\Log\LoggerInterface;
  * cursor is saved after each page, so an interrupted sync continues where it stopped.
  * WebDAV: list the folder and fetch the files whose ETag changed since the last listing
  * (like Joplin's basicDelta, but with ETags instead of second-precision timestamps).
+ *
+ * A full re-read (first sync, SCAN_VERSION, resyncRequired, E2EE re-keying) only reports
+ * what exists; items deleted meanwhile would stay. So it also sweeps: once the whole target
+ * has been read, local items it did not contain are removed (except those changed locally
+ * after the re-read began).
  */
 class SyncService {
 	private const LOCK_PREFIX = 'joplinnc/sync/';
@@ -31,6 +36,8 @@ class SyncService {
 	 * background job can run for minutes) notices it before its next write and stops.
 	 */
 	public const EPOCH = 'sync_epoch';
+	/** Start (ms) of the full re-read of a Joplin Server in progress; empty when none. */
+	private const SWEEP_SINCE = 'sweep_since';
 
 	/** @var array<string, true> items to read again at the end of this sync (see applyItem()) */
 	private array $deferred = [];
@@ -70,7 +77,7 @@ class SyncService {
 			$this->rescanIfOutdated($userId);
 			$this->e2ee->rememberInfo($userId, $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getInfo()));
 			$this->deferred = [];
-			if ($client instanceof WebDavClient) {
+			if ($client instanceof FolderTarget) {
 				[$done, $changed] = $this->syncWebDav($userId, $client, $generation, $started, $maxSeconds);
 			} else {
 				[$done, $changed] = $this->syncJoplinServer($userId, $client, $generation, $started, $maxSeconds);
@@ -107,6 +114,10 @@ class SyncService {
 		$changed = 0;
 		$done = false;
 		$cursor = $this->getState($userId, 'cursor');
+		if ($cursor === '') {
+			$this->beginSweep($userId);
+		}
+		$seen = $this->getState($userId, self::SWEEP_SINCE) === '' ? null : $this->targetState->loadSeen($userId);
 		while (true) {
 			try {
 				$page = $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->delta($cursor === '' ? null : $cursor));
@@ -117,16 +128,36 @@ class SyncService {
 				// The server can no longer answer from this cursor: start over.
 				$this->logger->info('JoplinNC: resync required for ' . $userId);
 				$cursor = '';
+				$this->beginSweep($userId);
+				$seen = [];
 				continue;
 			}
 
 			$changed += $this->applyPage($userId, $client, $generation, $page['items']);
 			$this->ensureCurrent($userId, $generation);
+			if ($seen !== null) {
+				foreach ($page['items'] as $d) {
+					if (preg_match('/^([a-f0-9]{32})\.md$/i', (string)($d['item_name'] ?? ''), $m)) {
+						$id = strtolower($m[1]);
+						if ((int)($d['type'] ?? 0) === 3) {
+							unset($seen[$id]);
+						} else {
+							$seen[$id] = true;
+						}
+					}
+				}
+				$this->targetState->saveSeen($userId, $seen);
+			}
 			$cursor = $page['cursor'];
 			$this->setState($userId, 'cursor', $cursor);
 
 			if (!$page['has_more']) {
 				$done = true;
+				if ($seen !== null) {
+					$changed += $this->sweep($userId, $seen, (int)$this->getState($userId, self::SWEEP_SINCE), $generation);
+					$this->setState($userId, self::SWEEP_SINCE, '');
+					$this->targetState->clearSeen($userId);
+				}
 				break;
 			}
 			if ($maxSeconds !== null && microtime(true) - $started > $maxSeconds) {
@@ -137,10 +168,22 @@ class SyncService {
 	}
 
 	/** @return array{0: bool, 1: int} done, changed */
-	private function syncWebDav(string $userId, WebDavClient $client, string $generation, float $started, ?float $maxSeconds): array {
-		$listing = $this->clients->withRetry($userId, $client, fn (WebDavClient $c) => $c->listRoot());
+	private function syncWebDav(string $userId, FolderTarget $client, string $generation, float $started, ?float $maxSeconds): array {
+		$listedAt = (int)(microtime(true) * 1000);
+		$listing = $this->clients->withRetry($userId, $client, fn (FolderTarget $c) => $c->listRoot());
 		$known = $this->targetState->load($userId);
 		$changed = 0;
+
+		if ($known === []) {
+			// Full re-read: the listing is complete, so whatever it lacks is gone.
+			$present = [];
+			foreach (array_keys($listing) as $name) {
+				if (preg_match('/^([a-f0-9]{32})\.md$/i', $name, $m)) {
+					$present[strtolower($m[1])] = true;
+				}
+			}
+			$changed += $this->sweep($userId, $present, $listedAt, $generation);
+		}
 
 		// Files that are gone were deleted by another client.
 		foreach (array_keys($known) as $name) {
@@ -166,7 +209,7 @@ class SyncService {
 				$done = false;
 				break;
 			}
-			$contents = $this->clients->withRetry($userId, $client, fn (WebDavClient $c) => $c->getMany($batch));
+			$contents = $this->clients->withRetry($userId, $client, fn (FolderTarget $c) => $c->getMany($batch));
 			$this->ensureCurrent($userId, $generation);
 			foreach ($contents as $name => $content) {
 				if ($content !== null && $this->applyItem($userId, strtolower(substr($name, 0, 32)), $content)) {
@@ -205,7 +248,7 @@ class SyncService {
 		$this->items->deleteAll($userId);
 		$this->resourceCache->clearUser($userId);
 		$this->targetState->clear($userId);
-		foreach (['cursor', 'last_sync', 'last_success', 'last_error', 'scan_version', 'e2ee_info', 'e2ee_data_key_id'] as $key) {
+		foreach (['cursor', 'last_sync', 'last_success', 'last_error', 'scan_version', 'e2ee_info', 'e2ee_data_key_id', self::SWEEP_SINCE] as $key) {
 			$this->userConfig->deleteUserConfig($userId, Application::APP_ID, $key);
 		}
 	}
@@ -305,6 +348,33 @@ class SyncService {
 		}
 		$this->deferred = [];
 		return $changed;
+	}
+
+	/** Starts the mark phase of a full re-read of a Joplin Server. */
+	private function beginSweep(string $userId): void {
+		$this->setState($userId, self::SWEEP_SINCE, (string)(int)(microtime(true) * 1000));
+		$this->targetState->clearSeen($userId);
+	}
+
+	/**
+	 * Removes local items that a complete read of the sync target did not contain. Items
+	 * changed at or after $since (ms) are kept: JoplinNC may have just uploaded them.
+	 * @param array<string, true> $present
+	 * @return int items removed
+	 */
+	private function sweep(string $userId, array $present, int $since, string $generation): int {
+		$this->ensureCurrent($userId, $generation);
+		$removed = 0;
+		foreach ($this->items->updatedTimes($userId) as $id => $updated) {
+			if (!isset($present[$id]) && $updated < $since) {
+				$this->forget($userId, $id);
+				$removed++;
+			}
+		}
+		if ($removed > 0) {
+			$this->logger->info('JoplinNC: removed ' . $removed . ' items of ' . $userId . ' that are no longer on the sync target');
+		}
+		return $removed;
 	}
 
 	private function forget(string $userId, string $id): void {
