@@ -169,7 +169,7 @@ The same with occ: `occ config:app:set joplinnc drawio_url --value https://drawi
 - [x] Note history (Joplin revisions): view and restore older versions
 - [x] Insert links to other notes; show backlinks
 - [x] Translations: German (`de` informal, `de_DE` formal); more languages welcome, see [l10n/README.md](l10n/README.md)
-- [ ] Release on the Nextcloud App Store (prepared, see [docs/APPSTORE.md](docs/APPSTORE.md))
+- [ ] Release on the Nextcloud App Store (prepared, see [docs/APPSTORE.md](docs/APPSTORE.md)); then link it from [Install and update](#install-and-update) and the top of this README
 
 ### Open todos
 
