@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Push a tag like v0.9.0 (matching appinfo/info.xml) to publish a release with the app package.
+# Push a tag like v0.12.0 to publish a release with the app package; the tag is the version
+# (tools/version.sh writes it into the packed appinfo/info.xml).
 # With the repository secrets APP_PRIVATE_KEY (joplinnc.key) and APPSTORE_TOKEN set, the package
 # is also signed and published on apps.nextcloud.com (see docs/APPSTORE.md).
 name: Release
@@ -16,23 +17,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version comes from the tags (tools/version.sh)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm test
-      - name: Validate appinfo/info.xml
+      - name: Check version
+        run: |
+          version=$(tools/version.sh)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME is not the version of this commit ($version)"; exit 1; }
+          grep -q "^## $version " CHANGELOG.md || { echo "CHANGELOG.md has no section ## $version"; exit 1; }
+      - name: Package
+        run: tools/package.sh
+      - name: Validate the packed appinfo/info.xml
         run: |
           sudo apt-get install -y -qq libxml2-utils >/dev/null
           curl -sSfo "$RUNNER_TEMP/info.xsd" https://apps.nextcloud.com/schema/apps/info.xsd
-          xmllint --noout --schema "$RUNNER_TEMP/info.xsd" appinfo/info.xml
-      - name: Check version
-        run: |
-          version=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' appinfo/info.xml | head -1)
-          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME does not match info.xml version $version"; exit 1; }
-      - name: Package
-        run: tools/package.sh
+          xmllint --noout --schema "$RUNNER_TEMP/info.xsd" build/joplinnc/appinfo/info.xml
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,13 +47,15 @@ jobs:
         env:
           APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
           APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         if: env.APP_PRIVATE_KEY != '' && env.APPSTORE_TOKEN != ''
         run: |
           file=$(ls build/joplinnc-*.tar.gz)
           printf '%s\n' "$APP_PRIVATE_KEY" > "$RUNNER_TEMP/joplinnc.key"
           signature=$(openssl dgst -sha512 -sign "$RUNNER_TEMP/joplinnc.key" "$file" | openssl base64 -A)
           rm "$RUNNER_TEMP/joplinnc.key"
-          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$(basename "$file")"
+          # The download address as GitHub stores it (the name contains a "+").
+          url=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[0].url')
           jq -n --arg d "$url" --arg s "$signature" \
             '{download: $d, signature: $s, nightly: false}' > "$RUNNER_TEMP/release.json"
           curl -sSf -X POST https://apps.nextcloud.com/api/v1/apps/releases \

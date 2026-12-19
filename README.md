@@ -189,8 +189,9 @@ This app is developed with AI assistance (Claude), reviewed and tested by the au
 npm ci && npm run build
 npm test                                     # frontend unit tests (Vitest)
 composer install && vendor/bin/phpunit       # PHP unit tests
-tools/package.sh                             # build/joplinnc-<version>.tar.gz
-tools/deploy.sh <ssh-host> [nextcloud-dir]   # build, rsync to a Nextcloud and enable the app
+tools/version.sh                             # version from git: 0.11.1 on the tag v0.11.1, 0.11.1-3 three commits later
+tools/package.sh                             # build/joplinnc-0.11.1+3-5ff66621.tar.gz (version written into its info.xml)
+tools/deploy.sh <ssh-host> [nextcloud-dir]   # package, rsync to a Nextcloud and enable the app (committed changes only)
 ```
 
 ```
@@ -199,7 +200,8 @@ tests/integration/screenshots.sh             # retake the README screenshots (ne
 ```
 
 GitHub Actions runs the unit tests (PHP 8.2–8.4) and the integration tests on every push and attaches the app package to the run.
-Pushing a tag `v<version>` that matches `appinfo/info.xml` publishes a release with the package (and, once set up, on the App Store: [docs/APPSTORE.md](docs/APPSTORE.md)).
+The version is never set by hand: it comes from the last tag `v<x.y.z>` and the commits since (`appinfo/info.xml` in the repository says 0.0.0).
+Pushing a tag `v<version>` publishes a release with the package (and, once set up, on the App Store: [docs/APPSTORE.md](docs/APPSTORE.md)).
 All tests are listed in [tests/README.md](tests/README.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## License

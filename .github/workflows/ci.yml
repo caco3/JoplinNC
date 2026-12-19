@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # the package name counts the commits since the version
+          fetch-depth: 0 # the version comes from the tags (tools/version.sh)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -46,17 +46,17 @@ jobs:
         run: npm run lint
       - name: Unit tests
         run: npm test
-      - name: Validate appinfo/info.xml against the App Store schema
+      - name: Build and package
+        id: package
+        # Version from git (last tag v<x.y.z> + commits): joplinnc-0.11.1+3-5ff66621.tar.gz, info.xml 0.11.1-3
+        run: |
+          file=$(tools/package.sh | tail -1)
+          echo "name=$(basename "$file" .tar.gz)" >> "$GITHUB_OUTPUT"
+      - name: Validate the packed appinfo/info.xml against the App Store schema
         run: |
           sudo apt-get install -y -qq libxml2-utils >/dev/null
           curl -sSfo "$RUNNER_TEMP/info.xsd" https://apps.nextcloud.com/schema/apps/info.xsd
-          xmllint --noout --schema "$RUNNER_TEMP/info.xsd" appinfo/info.xml
-      - name: Build and package
-        id: package
-        # Named <version>+<commits since the version>-<commit>, e.g. joplinnc-0.11.1+3-5ff66621.tar.gz
-        run: |
-          file=$(DEV=1 tools/package.sh | tail -1)
-          echo "name=$(basename "$file" .tar.gz)" >> "$GITHUB_OUTPUT"
+          xmllint --noout --schema "$RUNNER_TEMP/info.xsd" appinfo/info.xml build/joplinnc/appinfo/info.xml
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}

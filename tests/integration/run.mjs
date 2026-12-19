@@ -165,8 +165,8 @@ async function setup(targets) {
 	occ('config:system:set', 'allow_local_remote_servers', '--value', 'true', '--type', 'boolean')
 	const enabled = occ('app:enable', 'joplinnc')
 	check('JoplinNC app enabled', /enabled/.test(enabled), enabled)
-	const version = readFileSync(join(HERE, '../../appinfo/info.xml'), 'utf8').match(/<version>(.*)<\/version>/)[1]
-	check('installed version matches info.xml', occ('app:list', '--enabled').includes(`joplinnc: ${version}`), version)
+	const version = readFileSync(join(HERE, '../../build/joplinnc/appinfo/info.xml'), 'utf8').match(/<version>(.*)<\/version>/)[1]
+	check('installed version matches info.xml (from git)', version !== '0.0.0' && occ('app:list', '--enabled').includes(`joplinnc: ${version}`), version)
 	for (const t of targets) {
 		const out = compose('exec', '-T', 'cli', 'bash', '/seed/seed.sh', t)
 		check(`seeded ${t} with the Joplin terminal app`, out.includes('seeded ' + t), out.slice(-300))

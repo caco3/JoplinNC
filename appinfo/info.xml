@@ -31,7 +31,8 @@ Nextcloud synchronisiert deine Notizen im Hintergrund vom **Joplin Server**, aus
 Beim Trennen wird alles gelöscht, was JoplinNC in Nextcloud gespeichert hat; deine Notizen am Synchronisationsziel bleiben unverändert.
 
 Nicht mit dem Joplin-Projekt oder der Nextcloud GmbH verbunden. Mit Unterstützung von KI entwickelt.]]></description>
-    <version>0.11.1</version>
+    <!-- Set from the git tag by tools/package.sh (tools/version.sh); never edit it here. -->
+    <version>0.0.0</version>
     <licence>AGPL-3.0-or-later</licence>
     <author homepage="https://github.com/caco3">CaCO3</author>
     <namespace>JoplinNC</namespace>

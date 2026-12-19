@@ -41,11 +41,12 @@ In GitHub → Settings → Secrets and variables → Actions:
 
 ## 4. Each release
 
-1. Set `<version>` in `appinfo/info.xml` and add a `## <version> – <date>` section to `CHANGELOG.md`.
-2. Commit, then `git tag v<version> && git push origin v<version>`.
+1. Add a `## <version> – <date>` section to `CHANGELOG.md` and commit. The version is not set anywhere else:
+   `tools/version.sh` takes it from the tag and `tools/package.sh` writes it into the packed `info.xml`.
+2. `git tag -a v<version> -m "JoplinNC <version>" && git push origin v<version>`.
 
 The Release workflow runs the tests, validates `info.xml`, builds the archive, creates the GitHub release with the
 changelog entry, signs the archive and uploads it to the App Store.
 
-Manual alternative: `openssl dgst -sha512 -sign ~/.nextcloud/certificates/joplinnc.key build/joplinnc-<version>.tar.gz | openssl base64`
+Manual alternative: `openssl dgst -sha512 -sign ~/.nextcloud/certificates/joplinnc.key build/joplinnc-<version>+0-<hash>.tar.gz | openssl base64`
 and enter the GitHub release download link and the signature at https://apps.nextcloud.com/developer/apps/releases/new.
