@@ -47,6 +47,8 @@ In GitHub → Settings → Secrets and variables → Actions:
 2. `git tag -a v<version> -m "JoplinNC <version>" && git push origin v<version>`: the Release workflow runs the
    tests, builds the archive, validates its `info.xml` and creates the GitHub release with the changelog entry.
 3. App Store, by hand: GitHub → Actions → **App Store** → Run workflow with the tag. It signs the release archive
-   and uploads it. Without the workflow: `openssl dgst -sha512 -sign ~/.nextcloud/certificates/joplinnc.key
-   joplinnc-<version>+0-<hash>.tar.gz | openssl base64`, then enter the GitHub release download link and the
-   signature at https://apps.nextcloud.com/developer/apps/releases/new.
+   and uploads it, after checking that the `info.xml` inside has the tag's version. Without the workflow: download the
+   archive of the GitHub release (`gh release download v<version> -p 'joplinnc-*.tar.gz'`; a local build has other
+   bytes), `openssl dgst -sha512 -sign ~/.nextcloud/certificates/joplinnc.key joplinnc-<version>.tar.gz | openssl base64 -A`,
+   then enter the GitHub release download link and the signature at https://apps.nextcloud.com/developer/apps/releases/new.
+   (Releases up to 0.20.0 were named `joplinnc-<version>+0-<hash>.tar.gz`.)

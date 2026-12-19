@@ -10,6 +10,10 @@ on:
       tag:
         description: 'Release tag to publish, e.g. v0.20.0'
         required: true
+      nightly:
+        description: 'Publish as nightly'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,24 +22,42 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - name: Sign and publish
+      - name: Check input and secrets
         env:
+          TAG: ${{ inputs.tag }}
           APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
           APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release tag: $TAG"; exit 1; }
+          [ -n "$APP_PRIVATE_KEY" ] && [ -n "$APPSTORE_TOKEN" ] || { echo "::error::Secrets APP_PRIVATE_KEY and APPSTORE_TOKEN are not set"; exit 1; }
+      - name: Download the release archive
+        env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
-          [ -n "$APP_PRIVATE_KEY" ] && [ -n "$APPSTORE_TOKEN" ] || { echo "Secrets APP_PRIVATE_KEY and APPSTORE_TOKEN are not set"; exit 1; }
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a release tag: $TAG"; exit 1; }
-          cd "$RUNNER_TEMP"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'joplinnc-*.tar.gz'
-          file=$(ls joplinnc-*.tar.gz)
-          # The download address as GitHub stores it (the name contains a "+").
-          url=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name | endswith(".tar.gz")) | .url')
-          printf '%s\n' "$APP_PRIVATE_KEY" > joplinnc.key
-          signature=$(openssl dgst -sha512 -sign joplinnc.key "$file" | openssl base64 -A)
-          rm joplinnc.key
-          jq -n --arg d "$url" --arg s "$signature" '{download: $d, signature: $s, nightly: false}' > release.json
-          curl -sSf -X POST https://apps.nextcloud.com/api/v1/apps/releases \
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'joplinnc-*.tar.gz' -D "$RUNNER_TEMP/release"
+          files=("$RUNNER_TEMP"/release/joplinnc-*.tar.gz)
+          [ ${#files[@]} -eq 1 ] || { echo "::error::Expected one archive, found ${#files[@]}"; exit 1; }
+          version=$(tar -xzOf "${files[0]}" joplinnc/appinfo/info.xml | sed -n 's:.*<version>\(.*\)</version>.*:\1:p' | head -1)
+          [ "v$version" = "$TAG" ] || { echo "::error::Archive has version $version, not ${TAG#v}"; exit 1; }
+          echo "FILE=${files[0]}" >> "$GITHUB_ENV"
+          # The download address as GitHub stores it (safe for any characters in the name).
+          url=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name | endswith(".tar.gz")) | .url')
+          [ -n "$url" ] || { echo "::error::No download address for the archive"; exit 1; }
+          echo "URL=$url" >> "$GITHUB_ENV"
+      - name: Sign and publish
+        env:
+          NIGHTLY: ${{ inputs.nightly }}
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+          APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
+        run: |
+          umask 077
+          printf '%s\n' "$APP_PRIVATE_KEY" > "$RUNNER_TEMP/joplinnc.key"
+          signature=$(openssl dgst -sha512 -sign "$RUNNER_TEMP/joplinnc.key" "$FILE" | openssl base64 -A)
+          rm -f "$RUNNER_TEMP/joplinnc.key"
+          jq -n --arg d "$URL" --arg s "$signature" --argjson n "$NIGHTLY" \
+            '{download: $d, signature: $s, nightly: $n}' > "$RUNNER_TEMP/release.json"
+          curl -sS --fail-with-body -X POST https://apps.nextcloud.com/api/v1/apps/releases \
             -H "Authorization: Token $APPSTORE_TOKEN" -H 'Content-Type: application/json' \
-            --data @release.json
+            --data @"$RUNNER_TEMP/release.json"
+          echo "Published $URL" >> "$GITHUB_STEP_SUMMARY"

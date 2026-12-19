@@ -4,6 +4,10 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+- Release archives are named `joplinnc-<x.y.z>.tar.gz` again; only builds between releases carry `+<commits>-<commit>`, and `-dirty` marks a build with uncommitted changes.
+- The App Store workflow checks the version inside the archive before signing it, shows the App Store's error message, and can publish a nightly.
+
 ## 0.20.0 – 2026-12-19
 
 ### Changed

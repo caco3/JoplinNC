@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Builds the frontend and packs the app as build/joplinnc-<x.y.z>+<commits>-<hash>.tar.gz
-# (App Store layout: joplinnc/...), e.g. joplinnc-0.11.1+3-5ff66621.tar.gz.
+# Builds the frontend and packs the app as build/joplinnc-<name>.tar.gz (App Store layout: joplinnc/...):
+# joplinnc-0.20.0.tar.gz on a tag, joplinnc-0.20.0+3-5ff66621.tar.gz three commits later (tools/version.sh --name).
 # The version comes from git (tools/version.sh) and is written into the packed appinfo/info.xml;
 # the one in the repository stays at 0.0.0. build/joplinnc is also what tools/deploy.sh uploads.
 set -euo pipefail
