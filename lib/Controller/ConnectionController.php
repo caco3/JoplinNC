@@ -101,14 +101,15 @@ class ConnectionController extends Controller {
 				return new JSONResponse(['error' => $webdav ? 'Please enter your WebDAV user name.' : 'Please enter your Joplin Server e-mail address.'], Http::STATUS_BAD_REQUEST);
 			}
 		}
-		if ($this->targetLocked($userId) && $this->credentials->getKind($userId) !== $kind) {
-			// Switching would delete the synced notes: that is what "Disconnect" is for, and it asks first.
-			return new JSONResponse(['error' => 'To use another kind of sync target, disconnect first.'], Http::STATUS_CONFLICT);
-		}
 		// Another account on the same server is another sync target too (its own notes and cursor).
 		$sameTarget = $this->credentials->getKind($userId) === $kind
 			&& $this->credentials->getServerUrl($userId) === rtrim($serverUrl, '/')
 			&& $this->credentials->getEmail($userId) === trim($email);
+		if ($this->targetLocked($userId) && !$sameTarget) {
+			// After the first sync only the password can change. Switching would clear the synced notes: that is
+			// what "Disconnect" is for, and it asks first.
+			return new JSONResponse(['error' => 'To use another sync target, disconnect first.'], Http::STATUS_CONFLICT);
+		}
 		if ($kind !== SyncTarget::KIND_FOLDER && $password === '' && (!$sameTarget || $this->credentials->getPassword($userId) === '')) {
 			return new JSONResponse(['error' => 'Please enter the password.'], Http::STATUS_BAD_REQUEST);
 		}

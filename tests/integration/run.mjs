@@ -202,12 +202,18 @@ async function run(target) {
 	const switched = await nc.post('/api/connection', other)
 	const after = await nc.get('/api/connection')
 	check('another kind of sync target is refused until disconnecting', switched.httpStatus === 409 && after.targetLocked === true && after.target === cfg.target, `${switched.httpStatus} ${JSON.stringify(after)}`)
-	// Settings are tested before they are stored: a failing change keeps the working connection and the notes.
-	const notesBefore = (await nc.notes()).length
-	const broken = await nc.post('/api/connection', cfg.target === 'folder' ? { ...cfg, serverUrl: '/No-such-folder' } : { ...cfg, password: 'wrong-password' })
-	const kept = await nc.get('/api/connection')
-	const resync = await nc.syncAll()
-	check('a failing change is not stored (connection and notes kept)', broken.ok === false && kept.serverUrl === cfg.serverUrl.replace(/\/$/, '') && (await nc.notes()).length === notesBefore && resync.result?.done && !resync.result.error, `${JSON.stringify(broken).slice(0, 200)} ${JSON.stringify(kept)} ${JSON.stringify(resync.result)}`)
+	// After the first sync only the password can change: another address or account is another sync target.
+	const moved = await nc.post('/api/connection', { ...cfg, serverUrl: cfg.target === 'folder' ? '/No-such-folder' : cfg.serverUrl.replace(/\/$/, '') + '/other' })
+	const otherAccount = cfg.target === 'folder' ? { httpStatus: 409 } : await nc.post('/api/connection', { ...cfg, email: 'someone-else' })
+	check('another address or account is refused until disconnecting', moved.httpStatus === 409 && otherAccount.httpStatus === 409, `${moved.httpStatus} ${otherAccount.httpStatus}`)
+	if (cfg.target !== 'folder') {
+		// Settings are tested before they are stored: a wrong password keeps the working connection and the notes.
+		const notesBefore = (await nc.notes()).length
+		const broken = await nc.post('/api/connection', { ...cfg, password: 'wrong-password' })
+		const kept = await nc.get('/api/connection')
+		const resync = await nc.syncAll()
+		check('a wrong password is not stored (connection and notes kept)', broken.ok === false && kept.configured && (await nc.notes()).length === notesBefore && resync.result?.done && !resync.result.error, `${JSON.stringify(broken).slice(0, 200)} ${JSON.stringify(kept)} ${JSON.stringify(resync.result)}`)
+	}
 
 	if (cfg.e2ee) {
 		check('encrypted target detected, notes locked', sync.e2ee?.enabled && !sync.e2ee.unlocked && sync.e2ee.pending > 0, JSON.stringify(sync.e2ee))

@@ -24,7 +24,7 @@
 				</NcCheckboxRadioSwitch>
 			</div>
 			<p v-if="targetLocked" class="connection__hint">
-				{{ t('To use another kind of sync target, disconnect first. Your notes stay on the sync target: JoplinNC only clears its cache and reads them again after you connect.') }}
+				{{ t('To use another sync target (another kind, address or account), disconnect first. Your notes stay on the sync target: JoplinNC only clears its cache and reads them again after you connect.') }}
 			</p>
 		</NcAppSettingsSection>
 		<NcAppSettingsSection id="joplinnc-connection" :name="t('Connection')">
@@ -33,13 +33,14 @@
 					<NcTextField v-model="serverUrl"
 						:label="t('Folder of the Joplin sync data in your files')"
 						placeholder="/Joplin"
+						:disabled="targetLocked"
 						required />
 				</template>
 				<template v-else-if="target === 'webdav'">
 					<p class="connection__hint">
 						{{ t('Use the same WebDAV URL, user name and password as in Joplin (Synchronisation → WebDAV or Nextcloud).') }}
 					</p>
-					<div>
+					<div v-if="!targetLocked">
 						<NcButton variant="secondary" @click="useThisNextcloud">
 							{{ t('Joplin syncs to this Nextcloud') }}
 						</NcButton>
@@ -48,9 +49,11 @@
 						type="url"
 						:label="t('WebDAV URL of the Joplin sync folder')"
 						placeholder="https://cloud.example.com/remote.php/dav/files/alice/Joplin"
+						:disabled="targetLocked"
 						required />
 					<NcTextField v-model="email"
 						:label="t('User name')"
+						:disabled="targetLocked"
 						autocomplete="username"
 						required />
 				</template>
@@ -59,10 +62,12 @@
 						type="url"
 						:label="t('Joplin Server URL')"
 						placeholder="https://joplin.example.com"
+						:disabled="targetLocked"
 						required />
 					<NcTextField v-model="email"
 						type="email"
 						:label="t('E-mail')"
+						:disabled="targetLocked"
 						required />
 				</template>
 				<NcNoteCard v-if="insecure"
@@ -78,7 +83,7 @@
 						type="submit"
 						variant="primary"
 						:disabled="busy">
-						{{ configured ? t('Save') : t('Connect') }}
+						{{ configured ? t('Test and save') : t('Connect') }}
 					</NcButton>
 					<NcButton v-if="configured"
 						variant="error"
@@ -134,7 +139,8 @@ export default {
 			]
 		},
 		/**
-		 * True when there is something to save: no connection yet, or a field differs from the stored one.
+		 * True when there is something to save: no connection yet, or a field differs from the stored one
+		 * (after the first sync only the password can change: address and account are locked like the kind).
 		 * Like Nextcloud's own settings, the dialog has no save or close button otherwise (it closes with ×).
 		 */
 		changed() {
