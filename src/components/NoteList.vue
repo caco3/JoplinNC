@@ -65,7 +65,7 @@
 		</div>
 		<NcNoteCard v-if="syncError && !syncing" type="error" class="note-list__error">
 			<p class="note-list__error-title">
-				{{ t('Sync with Joplin Server failed') }}
+				{{ t('Sync failed') }}
 			</p>
 			<p class="note-list__error-text">
 				{{ syncError }}

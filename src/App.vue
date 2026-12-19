@@ -366,6 +366,8 @@ export default {
 			}
 		},
 		syncError() {
+			// Without a sync target there is nothing to report (e.g. a sync still running while disconnecting).
+			if (!this.state.configured) return ''
 			return this.clientSyncError || this.state.sync.error || ''
 		},
 		syncStatusText() {
@@ -759,6 +761,7 @@ export default {
 			}
 		},
 		async onConnectionChanged() {
+			this.clientSyncError = ''
 			this.selectedNoteId = ''
 			this.note = null
 			this.selection = { kind: 'all', id: '' }

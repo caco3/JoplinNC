@@ -38,10 +38,12 @@
 				<template v-else-if="target === 'webdav'">
 					<p class="connection__hint">
 						{{ t('Use the same WebDAV URL, user name and password as in Joplin (Synchronisation → WebDAV or Nextcloud).') }}
-						<NcButton variant="tertiary" @click="useThisNextcloud">
+					</p>
+					<div>
+						<NcButton variant="secondary" @click="useThisNextcloud">
 							{{ t('Joplin syncs to this Nextcloud') }}
 						</NcButton>
-					</p>
+					</div>
 					<NcTextField v-model="serverUrl"
 						type="url"
 						:label="t('WebDAV URL of the Joplin sync folder')"
@@ -127,7 +129,7 @@ export default {
 		targets() {
 			return [
 				{ value: 'joplinserver', name: t('Joplin Server'), text: t('Your Joplin Server, self-hosted or from a provider. You need its address, your e-mail and your password.') },
-				{ value: 'webdav', name: t('WebDAV / Nextcloud'), text: t('Your Joplin apps sync to a WebDAV folder, on any WebDAV server or another Nextcloud. You need the folder\'s WebDAV address, your user name and your password.') },
+				{ value: 'webdav', name: t('WebDAV / Nextcloud'), text: t('Your Joplin apps sync to a WebDAV folder on any WebDAV server or Nextcloud. You need the folder\'s WebDAV address, your user name and your password. This also works with this Nextcloud, but there "Folder in my files" is simpler and faster.') },
 				{ value: 'folder', name: t('Folder in my files'), text: t('Your Joplin apps sync to a folder in this Nextcloud (Synchronisation → Nextcloud). JoplinNC reads it directly from your files: no password, and faster than WebDAV.') },
 			]
 		},
