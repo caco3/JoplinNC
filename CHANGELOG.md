@@ -6,6 +6,7 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ### Changed
 - The apps menu shows the full name JoplinNC instead of "Joplin".
+- README: how to install and update the app (`occ upgrade` after replacing the files).
 
 ### Changed
 - Release archives are named `joplinnc-<x.y.z>.tar.gz` again; only builds between releases carry `+<commits>-<commit>`, and `-dirty` marks a build with uncommitted changes.

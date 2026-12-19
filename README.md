@@ -126,6 +126,23 @@ The Joplin web app can be put behind your own reverse proxy login. Joplix needs 
 - **Disconnecting** (*Connection → Disconnect*) deletes everything JoplinNC stored in Nextcloud for you: notes, attachments, sync state, keys and the stored password. Nothing is changed on Joplin Server or in the WebDAV folder. Uninstalling the app does the same for all users.
 - **Public computers:** close the tab and log out of Nextcloud when you are done. Only the app's program code ends up in the browser cache, never notes or attachments.
 
+## Install and update
+
+Nextcloud 33–35. Download `joplinnc-<version>.tar.gz` from the releases, unpack it into `apps/` (or `custom_apps/`) and enable *JoplinNC* under *Apps*, or `php occ app:enable joplinnc`.
+
+### Updating
+
+Replace the app's folder with the new version, then run the upgrade on the command line:
+
+```sh
+php occ upgrade        # in a container: ./occ upgrade, from the Nextcloud folder
+```
+
+Until then Nextcloud shows "Update required" and blocks the web interface. This is normal after any app update, since the
+version in `appinfo/info.xml` differs from the installed one. If the browser upgrade is turned off in `config.php`
+(message "Please use the command line updater"), `occ upgrade` is the only way. If it stays in maintenance mode afterwards:
+`php occ maintenance:mode --off`.
+
 ## Requirements
 
 - Nextcloud 33–35, PHP 8.2+
