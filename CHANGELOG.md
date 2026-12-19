@@ -4,6 +4,13 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## 0.20.0 – 2026-12-19
+
+### Changed
+- The version comes from git: the tag `v<x.y.z>` is the release, each later commit is `x.y.z-<commits>` (so every update is an upgrade and browsers load the new scripts). Packages are named `joplinnc-<x.y.z>+<commits>-<commit>.tar.gz`, also those GitHub Actions builds for every push.
+- A pushed tag creates the GitHub release; publishing on the App Store is a separate workflow started by hand.
+- `tools/deploy.sh` uploads the packed app and refuses uncommitted changes.
+
 ## 0.11.1 – 2026-12-19
 
 ### Security

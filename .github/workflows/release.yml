@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Push a tag like v0.12.0 to publish a release with the app package; the tag is the version
 # (tools/version.sh writes it into the packed appinfo/info.xml).
-# With the repository secrets APP_PRIVATE_KEY (joplinnc.key) and APPSTORE_TOKEN set, the package
-# is also signed and published on apps.nextcloud.com (see docs/APPSTORE.md).
+# The App Store is not touched here: publish a release there by hand with the "App Store" workflow.
 name: Release
 
 on:
@@ -43,21 +42,3 @@ jobs:
         run: |
           notes=$(awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## " v "( |$)" {on=1; next} /^## / {on=0} on' CHANGELOG.md)
           gh release create "$GITHUB_REF_NAME" build/joplinnc-*.tar.gz --title "$GITHUB_REF_NAME" --notes "$notes"
-      - name: Publish on the Nextcloud App Store
-        env:
-          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
-          APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
-          GH_TOKEN: ${{ github.token }}
-        if: env.APP_PRIVATE_KEY != '' && env.APPSTORE_TOKEN != ''
-        run: |
-          file=$(ls build/joplinnc-*.tar.gz)
-          printf '%s\n' "$APP_PRIVATE_KEY" > "$RUNNER_TEMP/joplinnc.key"
-          signature=$(openssl dgst -sha512 -sign "$RUNNER_TEMP/joplinnc.key" "$file" | openssl base64 -A)
-          rm "$RUNNER_TEMP/joplinnc.key"
-          # The download address as GitHub stores it (the name contains a "+").
-          url=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[0].url')
-          jq -n --arg d "$url" --arg s "$signature" \
-            '{download: $d, signature: $s, nightly: false}' > "$RUNNER_TEMP/release.json"
-          curl -sSf -X POST https://apps.nextcloud.com/api/v1/apps/releases \
-            -H "Authorization: Token $APPSTORE_TOKEN" -H 'Content-Type: application/json' \
-            --data @"$RUNNER_TEMP/release.json"

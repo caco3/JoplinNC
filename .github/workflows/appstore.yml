@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Publishes an existing GitHub release on the Nextcloud App Store. Started by hand only
+# (Actions → App Store → Run workflow), with the repository secrets APP_PRIVATE_KEY (joplinnc.key)
+# and APPSTORE_TOKEN set (docs/APPSTORE.md).
+name: App Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish, e.g. v0.20.0'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sign and publish
+        env:
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+          APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [ -n "$APP_PRIVATE_KEY" ] && [ -n "$APPSTORE_TOKEN" ] || { echo "Secrets APP_PRIVATE_KEY and APPSTORE_TOKEN are not set"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a release tag: $TAG"; exit 1; }
+          cd "$RUNNER_TEMP"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'joplinnc-*.tar.gz'
+          file=$(ls joplinnc-*.tar.gz)
+          # The download address as GitHub stores it (the name contains a "+").
+          url=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name | endswith(".tar.gz")) | .url')
+          printf '%s\n' "$APP_PRIVATE_KEY" > joplinnc.key
+          signature=$(openssl dgst -sha512 -sign joplinnc.key "$file" | openssl base64 -A)
+          rm joplinnc.key
+          jq -n --arg d "$url" --arg s "$signature" '{download: $d, signature: $s, nightly: false}' > release.json
+          curl -sSf -X POST https://apps.nextcloud.com/api/v1/apps/releases \
+            -H "Authorization: Token $APPSTORE_TOKEN" -H 'Content-Type: application/json' \
+            --data @release.json

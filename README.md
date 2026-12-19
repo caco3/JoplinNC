@@ -201,7 +201,7 @@ tests/integration/screenshots.sh             # retake the README screenshots (ne
 
 GitHub Actions runs the unit tests (PHP 8.2–8.4) and the integration tests on every push and attaches the app package to the run.
 The version is never set by hand: it comes from the last tag `v<x.y.z>` and the commits since (`appinfo/info.xml` in the repository says 0.0.0).
-Pushing a tag `v<version>` publishes a release with the package (and, once set up, on the App Store: [docs/APPSTORE.md](docs/APPSTORE.md)).
+Pushing a tag `v<version>` publishes a GitHub release with the package; publishing on the App Store is started by hand ([docs/APPSTORE.md](docs/APPSTORE.md)).
 All tests are listed in [tests/README.md](tests/README.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## License

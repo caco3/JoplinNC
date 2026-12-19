@@ -1,14 +1,15 @@
 # Publishing on the Nextcloud App Store
 
 Steps from the [App Store developer guide](https://nextcloudappstore.readthedocs.io/en/latest/developer.html).
-Steps 1–3 are done once by the maintainer; after that every release is published by pushing a tag.
+Steps 1–3 are done once by the maintainer. A pushed tag creates the GitHub release; publishing it on the App Store is a
+separate, manual step (4).
 
 ## Already in place
 
 - `appinfo/info.xml` validates against the [App Store schema](https://apps.nextcloud.com/schema/apps/info.xsd) (checked in CI): SPDX licence `AGPL-3.0-or-later`, author, category, bug tracker, website, screenshots (HTTPS, under 2 MiB), Nextcloud 33–35, PHP 8.2+.
 - `CHANGELOG.md` in Keep a Changelog format; the App Store imports the `## <version>` entry of each release.
 - `SECURITY.md` for private vulnerability reports.
-- Release archive `joplinnc-<version>.tar.gz` with a single top-level folder `joplinnc/` (`tools/package.sh`), no `.git`, `node_modules`, sources or tests.
+- Release archive `joplinnc-<version>+0-<hash>.tar.gz` with a single top-level folder `joplinnc/` (`tools/package.sh`), no `.git`, `node_modules`, sources or tests.
 - Uninstall cleanup (repair step `OCA\JoplinNC\Migration\Uninstall`), as the App Store rules require.
 - The name does not contain "Nextcloud" (App Store rule).
 
@@ -43,10 +44,9 @@ In GitHub → Settings → Secrets and variables → Actions:
 
 1. Add a `## <version> – <date>` section to `CHANGELOG.md` and commit. The version is not set anywhere else:
    `tools/version.sh` takes it from the tag and `tools/package.sh` writes it into the packed `info.xml`.
-2. `git tag -a v<version> -m "JoplinNC <version>" && git push origin v<version>`.
-
-The Release workflow runs the tests, validates `info.xml`, builds the archive, creates the GitHub release with the
-changelog entry, signs the archive and uploads it to the App Store.
-
-Manual alternative: `openssl dgst -sha512 -sign ~/.nextcloud/certificates/joplinnc.key build/joplinnc-<version>+0-<hash>.tar.gz | openssl base64`
-and enter the GitHub release download link and the signature at https://apps.nextcloud.com/developer/apps/releases/new.
+2. `git tag -a v<version> -m "JoplinNC <version>" && git push origin v<version>`: the Release workflow runs the
+   tests, builds the archive, validates its `info.xml` and creates the GitHub release with the changelog entry.
+3. App Store, by hand: GitHub → Actions → **App Store** → Run workflow with the tag. It signs the release archive
+   and uploads it. Without the workflow: `openssl dgst -sha512 -sign ~/.nextcloud/certificates/joplinnc.key
+   joplinnc-<version>+0-<hash>.tar.gz | openssl base64`, then enter the GitHub release download link and the
+   signature at https://apps.nextcloud.com/developer/apps/releases/new.
