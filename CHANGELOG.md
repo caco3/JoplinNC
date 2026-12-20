@@ -4,6 +4,8 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## 0.21.0 – 2026-12-20
+
 ### Changed
 - The apps menu shows the full name JoplinNC instead of "Joplin".
 - The connection dialog is now Nextcloud's settings dialog (*Settings* at the bottom of the navigation) with a sidebar: *Sync target* and *Connection*; it shows the JoplinNC version.
