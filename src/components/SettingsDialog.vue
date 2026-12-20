@@ -102,12 +102,23 @@
 					:text="t('End-to-end encryption is enabled in Joplin. After syncing, JoplinNC asks for your master password once per session.')" />
 			</form>
 		</NcAppSettingsSection>
+		<!-- Only for admins: where the settings for all users are. -->
+		<NcAppSettingsSection v-if="isAdmin" id="joplinnc-admin" :name="t('For all users')">
+			<p class="connection__hint">
+				{{ t('As an administrator, you set draw.io diagrams and the background sync interval for all users in the administration settings.') }}
+			</p>
+			<div>
+				<NcButton variant="secondary" :href="adminSettingsUrl">
+					{{ t('Open the administration settings') }}
+				</NcButton>
+			</div>
+		</NcAppSettingsSection>
 	</NcAppSettingsDialog>
 </template>
 
 <script>
 import { getCurrentUser } from '@nextcloud/auth'
-import { generateRemoteUrl } from '@nextcloud/router'
+import { generateRemoteUrl, generateUrl } from '@nextcloud/router'
 import NcAppSettingsDialog from '@nextcloud/vue/components/NcAppSettingsDialog'
 import NcAppSettingsSection from '@nextcloud/vue/components/NcAppSettingsSection'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -149,6 +160,13 @@ export default {
 				|| this.target !== this.saved.target
 				|| this.serverUrl !== this.saved.serverUrl
 				|| this.email !== this.saved.email
+		},
+		isAdmin() {
+			return !!getCurrentUser()?.isAdmin
+		},
+		/** JoplinNC's admin settings are in the "Additional settings" section. */
+		adminSettingsUrl() {
+			return generateUrl('/settings/admin/additional')
 		},
 		/** True for an unencrypted http:// address. */
 		insecure() {
