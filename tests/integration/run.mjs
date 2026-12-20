@@ -163,6 +163,8 @@ async function waitFor(url, label) {
 async function setup(targets) {
 	await waitFor(NC + '/status.php', 'Nextcloud')
 	occ('config:system:set', 'allow_local_remote_servers', '--value', 'true', '--type', 'boolean')
+	// The scenarios connect many times as the same user: Nextcloud's rate limits (20 per 10 minutes) would stop them.
+	occ('config:system:set', 'ratelimit.protection.enabled', '--value', 'false', '--type', 'boolean')
 	const enabled = occ('app:enable', 'joplinnc')
 	check('JoplinNC app enabled', /enabled/.test(enabled), enabled)
 	const version = readFileSync(join(HERE, '../../build/joplinnc/appinfo/info.xml'), 'utf8').match(/<version>(.*)<\/version>/)[1]
@@ -451,10 +453,15 @@ async function run(target) {
 
 	// Encryption turned on later in a Joplin app: the plain copies are removed
 	if (!cfg.e2ee) {
-		joplin(target, 'e2ee', 'enable', '--password', 'Later-Master-1')
-		await cliSync(target)
-		sync = await nc.syncAll()
-		check('encryption turned on in Joplin is detected', sync.e2ee?.enabled && !sync.e2ee.unlocked, JSON.stringify(sync.e2ee))
+		const enableOut = joplin(target, 'e2ee', 'enable', '--password', 'Later-Master-1')
+		// The CLI may stop its first sync after enabling (it re-uploads every item): sync again until it is done.
+		let cliOut = ''
+		for (let attempt = 0; attempt < 3; attempt++) {
+			cliOut = await cliSync(target)
+			sync = await nc.syncAll()
+			if (sync.e2ee?.enabled) break
+		}
+		check('encryption turned on in Joplin is detected', sync.e2ee?.enabled && !sync.e2ee.unlocked, `${JSON.stringify(sync.e2ee)} enable: ${enableOut.slice(-300)} sync: ${cliOut.slice(-300)}`)
 		check('encryption turned on: no notes listed until unlocked', (await nc.notes()).length === 0)
 		const leaked = plainTextInDatabase()
 		check('encryption turned on: plain copies removed from the database', leaked === '0', leaked)
