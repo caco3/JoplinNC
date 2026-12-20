@@ -126,6 +126,11 @@ await shoot('search.png')
 await go(`#/folder/${folder('Travel')}/note/${hike.id}`)
 await shoot('overview.png')
 
+// Settings dialog (Nextcloud's settings dialog with the sidebar)
+await clickText('.app-navigation button, #app-navigation-vue button', 'Settings')
+await sleep(1500)
+await shoot('settings.png')
+
 await go(`#/folder/${folder('Personal')}/note/${note('Renew passport')}`)
 await shoot('todos.png')
 

@@ -24,8 +24,11 @@ JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcl
 <td><img src="docs/screenshots/history.png" alt="Note history with the changes to an older version"><br>Note history, shared with the Joplin apps</td>
 </tr>
 <tr>
+<td><img src="docs/screenshots/settings.png" alt="Settings dialog with the sync target and the connection"><br>Settings: sync target (Joplin Server, WebDAV or a folder in your files) and connection</td>
 <td><img src="docs/screenshots/unlock.png" alt="Master password prompt for end-to-end encrypted notes"><br>End-to-end encryption: master password once per session</td>
-<td><img src="docs/screenshots/phone-list.png" width="45%" alt="Note list on a phone"> <img src="docs/screenshots/phone-note.png" width="45%" alt="A note on a phone"><br>On a phone</td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/phone-list.png" width="22%" alt="Note list on a phone"> <img src="docs/screenshots/phone-note.png" width="22%" alt="A note on a phone"><br>On a phone</td>
 </tr>
 </table>
 
@@ -148,10 +151,14 @@ version in `appinfo/info.xml` differs from the installed one. If the browser upg
 - Nextcloud 33–35, PHP 8.2+
 - A Joplin sync target the Nextcloud server can reach (Joplin sync data version 3, i.e. Joplin 2.x and later):
   - **Joplin Server**: its URL, e-mail and password
-  - **WebDAV / Nextcloud**: the WebDAV URL of the folder Joplin syncs to (for a Nextcloud: `https://cloud.example.com/remote.php/dav/files/<user>/<folder>`), user name and password (an app password if you use two-factor authentication). It can be this same Nextcloud
+  - **WebDAV / Nextcloud**: the WebDAV URL of the folder Joplin syncs to (for a Nextcloud: `https://cloud.example.com/remote.php/dav/files/<user>/<folder>`), user name and password (an app password if you use two-factor authentication). It can be this same Nextcloud, but then *Folder in my files* is simpler and faster
   - **Folder in my files**: if your Joplin apps sync to this same Nextcloud, just the folder in your files (e.g. `/Joplin`). JoplinNC reads it through Nextcloud's file API: no password, no HTTP requests, faster than WebDAV
 - With end-to-end encryption: all Joplin apps on version 3.1 or later (JoplinNC writes with Joplin's current encryption methods)
 - If the sync target is on a local network address (e.g. `192.168.x.x`, or `localhost` for this same Nextcloud behind a local name), the Nextcloud admin must allow that: `occ config:system:set allow_local_remote_servers --value true --type boolean`. Nextcloud blocks such connections by default to protect against server-side request forgery.
+
+### Connecting
+
+Open JoplinNC and click *Settings* at the bottom of the navigation. Pick the sync target, enter its details and click *Connect*: the connection is tested first and stored only if it works. After the first sync only the password can be changed (for example after a password reset); another kind of sync target, address or account needs a disconnect first, so the notes of two sources are never mixed.
 
 ### Admin settings
 
