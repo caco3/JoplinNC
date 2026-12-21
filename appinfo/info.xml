@@ -14,14 +14,12 @@ Nextcloud syncs your notes in the background from **Joplin Server**, from a **We
 - Note links, backlinks and note history
 - Joplin end-to-end encryption: the master password is asked once per session and never stored
 
-JoplinNC keeps a cache of your notes in Nextcloud. Disconnecting clears it and forgets the connection; your notes on the sync target stay untouched.
-
-Available in English and German.
-
 Not affiliated with the Joplin project or Nextcloud GmbH. Developed with AI assistance.]]></description>
-    <description lang="de"><![CDATA[JoplinNC ist ein inoffizieller Joplin-Client, der in Nextcloud läuft.
+    <description lang="de"><![CDATA[JoplinNC ist ein inoffizieller, schneller Joplin-Client, der direkt in der Nextcloud läuft.
 
-Nextcloud synchronisiert deine Notizen im Hintergrund vom **Joplin Server**, aus einem **WebDAV- / Nextcloud-Ordner** oder direkt aus dem Joplin-Synchronisationsordner in deinen eigenen Nextcloud-Dateien (die Synchronisationsziele der Joplin-Apps). So öffnet sich die App sofort in jedem Browser, auch auf öffentlichen Computern, ohne dass deine Notizen in den Browser heruntergeladen werden.
+Nextcloud synchronisiert deine Notizen im Hintergrund vom **Joplin Server**, aus einem **WebDAV- / Nextcloud-Ordner** oder direkt aus dem Joplin-Synchronisationsordner in deinen eigenen Nextcloud-Dateien (die Synchronisationsziele der Joplin-Apps). So öffnet sich die App sofort in jedem Browser und ist bereit, auch auf öffentlichen Computern, ohne dass deine Notizen zuerst langsam in den Browser heruntergeladen werden müssen.
+
+Merkmale:
 
 - Notizbücher, Unter-Notizbücher, Schlagwörter, Aufgaben, Suche, Papierkorb und Konflikte
 - Markdown-Editor mit Live-Vorschau, Bildern, Anhängen und draw.io-Diagrammen
