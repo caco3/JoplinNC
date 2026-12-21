@@ -196,7 +196,7 @@ From the code review and security audit of December 2026; the other findings are
 **Tests**
 - [x] Integration checks for: turning on end-to-end encryption in a Joplin app (plain copies are removed), the sync lock renewal while trashing a large notebook, a sync that sees an older version of a note just saved in JoplinNC.
 - [x] Browser tests for: saving a diagram from the note view (and its error), the "only the first 1000 notes" hint, links and scroll position in the editor preview, the error shown when the first load fails.
-- [ ] Unit test coverage: ≈ 29 % of PHP lines at 0.11 (was 15 %); since then all controllers, `ItemRepository` (on an in-memory SQLite), the background job and `ClientFactory` got unit tests (350 tests; the percentage has not been measured again). The smaller Vue components (settings, history, note link, diagram, note list, notebook item, unlock, admin settings) have component tests too. Still without unit tests: the migrations and the large components `App`, `NoteView` and `NoteEditor` (the browser checks of the integration tests, which reach ≈ 73 % of the PHP lines together with the unit tests, cover them).
+- [ ] Unit test coverage: ≈ 29 % of PHP lines at 0.11 (was 15 %); since then all controllers, `ItemRepository` (on an in-memory SQLite), the background job and `ClientFactory` got unit tests (350 tests; the percentage has not been measured again). All Vue components have component tests too (288 frontend tests in total). Still without unit tests: the migrations (the browser checks of the integration tests, which reach ≈ 73 % of the PHP lines together with the unit tests, cover them).
 - [x] Set up ESLint (`eslint.config.mjs`, Nextcloud's rules; `npm run lint`, in CI).
 
 **Frontend**

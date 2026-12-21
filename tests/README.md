@@ -129,6 +129,9 @@ All test data is invented. Never add real notes.
 - *NoteList*: titles, count, empty and error states, notebook names, links, due dates, sort direction, search, sync error card, trashed notebooks
 - *DiagramDialog*: draw.io protocol (init, save, export, exit), SVG or PNG, errors on saving, messages from other origins or windows ignored, Escape
 - *SettingsDialog*: three kinds of target, connect / test and save / disconnect, locked fields after the first sync, http:// warning, folder defaults, "this Nextcloud" for WebDAV, administration link for admins only
+- *NoteView*: states (loading, error, none selected, editor), rendering in a sandboxed frame without scripts, plain-text fallback, outdated renderings ignored, header (notebook, tags, due date, source only for http(s), location), read-only trash and conflict copies, attachments and backlinks, due date, restoring a version, clicks in the rendered note (Markdown tasks only, attachments, note links, web links, anchors, malformed ids), diagrams (open, save, failure), search highlighting (literal words, no pattern, after a pause)
+- *NoteEditor*: autosave after a pause, one save at a time, save on closing, retry and the Done button staying open on errors, conflicts, deleted notes, old text saved to the history first, uploads and links, links to notes, diagrams, preview (layouts, pause, clicks), warning when leaving with unsaved text
+- *App*: loading, address (`#/folder/…/note/…`) read and written, the back button, list queries per view, search pause, settings, notebooks (create, rename, trash, restore, expand), opening notes (last one wins), sync rounds and errors, sync on focus, locking and unlocking, every change of a note (update, conflict, trash, restore, delete, tags, move), connection changes; the page shells of `@nextcloud/vue` and the child components are stubbed
 
 ## Integration tests (`tests/integration/`)
 

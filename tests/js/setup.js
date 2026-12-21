@@ -14,3 +14,4 @@ globalThis.IntersectionObserver ??= class {
 window.matchMedia ??= (query) => ({
 	matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
 })
+Element.prototype.scrollIntoView ??= function() {}

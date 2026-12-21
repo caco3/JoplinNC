@@ -5,7 +5,7 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Changed
-- Tests: unit tests for all controllers, for `ItemRepository` (on an in-memory SQLite), for the background job and for `ClientFactory`: 350 tests. Component tests (Vitest with `@vue/test-utils`) for the dialogs, the note list, the notebook item and the unlock view.
+- Tests: unit tests for all controllers, for `ItemRepository` (on an in-memory SQLite), for the background job and for `ClientFactory`: 350 tests. Component tests (Vitest with `@vue/test-utils`) for all Vue components.
 - `tools/preview-appinfo.py` shows the texts of `info.xml` as a page.
 - README: JoplinNC is in the Nextcloud App Store: link at the top, install and update instructions, comparison table.
 
