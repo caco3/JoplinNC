@@ -12,6 +12,7 @@ All test data is invented. Never add real notes.
 
 ## PHP unit tests (`tests/Unit/`)
 
+**SyncJobTest** (`tests/Unit/BackgroundJob/`): interval from the admin setting (clamped), every connected user synced with a time budget, users without a server skipped, one user's exception or sync error does not stop the others
 **ItemRepositoryTest** (`tests/Unit/Db/`, on an in-memory SQLite: `FakeDatabase` / `FakeQuery` implement the part of Nextcloud's `IDBConnection` and `IQueryBuilder` that the repository uses, and create the table as the migrations do; values come back as strings like from MySQL; SQLite's `LIKE` is case-insensitive for ASCII only, so the real databases are checked by the integration tests)
 - storing: columns, meta without title and body, excerpt and links of notes, replacing an item, the same id for two users, revisions remember their note, one retry after a concurrent write and a rollback after the second failure, 4-byte characters without utf8mb4
 - counts, notebooks (natural order, counts, icons, trash), children, trashed notebooks, tags (only used ones, counts, not for notes in the trash), tag lookup by title

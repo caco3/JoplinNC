@@ -5,7 +5,7 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Changed
-- Tests: unit tests for all controllers and for `ItemRepository` (on an in-memory SQLite): 329 tests.
+- Tests: unit tests for all controllers for `ItemRepository` (on an in-memory SQLite) and for the background job: 339 tests.
 - `tools/preview-appinfo.py` shows the texts of `info.xml` as a page.
 - README: JoplinNC is in the Nextcloud App Store: link at the top, install and update instructions, comparison table.
 
