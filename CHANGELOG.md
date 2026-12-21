@@ -4,8 +4,11 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## 0.22.0 – 2026-12-22
+
 ### Changed
-- App Store listing: the screenshot of the settings dialog is added.
+- App Store listing: the screenshot of the settings dialog is added. The README screenshots are retaken (new app name and Settings button) and the README explains how to connect.
+- Integration tests: no rate limit in the test Nextcloud, and the Joplin terminal app is synced again until encryption shows up (a flaky check).
 
 ## 0.21.0 – 2026-12-20
 
