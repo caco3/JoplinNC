@@ -4,6 +4,9 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+- App Store listing: the screenshot of the settings dialog is added.
+
 ## 0.21.0 – 2026-12-20
 
 ### Changed

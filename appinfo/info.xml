@@ -44,6 +44,7 @@ Nicht mit dem Joplin-Projekt oder der Nextcloud GmbH verbunden. Mit Unterstützu
     <screenshot>https://raw.githubusercontent.com/caco3/JoplinNC/main/docs/screenshots/editor.png</screenshot>
     <screenshot>https://raw.githubusercontent.com/caco3/JoplinNC/main/docs/screenshots/search.png</screenshot>
     <screenshot>https://raw.githubusercontent.com/caco3/JoplinNC/main/docs/screenshots/todos.png</screenshot>
+    <screenshot>https://raw.githubusercontent.com/caco3/JoplinNC/main/docs/screenshots/settings.png</screenshot>
     <dependencies>
         <php min-version="8.2"/>
         <nextcloud min-version="33" max-version="35"/>
