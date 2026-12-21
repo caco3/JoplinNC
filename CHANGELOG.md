@@ -4,6 +4,9 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+- README: JoplinNC is in the Nextcloud App Store: link at the top, install and update instructions, comparison table.
+
 ## 0.22.0 – 2026-12-22
 
 ### Changed

@@ -2,6 +2,8 @@
 
 Read and edit your **Joplin** notes inside Nextcloud, from Joplin Server, a WebDAV sync folder or the Joplin sync folder in your own Nextcloud files.
 
+**[Get it from the Nextcloud App Store](https://apps.nextcloud.com/apps/joplinnc)** · [Install and update](#install-and-update)
+
 JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcloud syncs your notes from your Joplin sync target in the background and keeps them in its database. The browser only shows them. So the app opens instantly in any browser, including on public computers, and leaves no copy of your notes behind.
 
 **Why JoplinNC**
@@ -69,7 +71,7 @@ The numbers in the first column point to the [notes below the table](#notes-on-t
 | Your Joplin apps keep their current sync target <sup>[1](#n1)</sup> | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ |
 | Works without a Nextcloud | ❌ | ✅ | ❌ | ❌ | ❌ |
 | Easy to install <sup>[2](#n2)</sup> | ✅ | ❌ | ⚠️ | ✅ | ⚠️ |
-| In the Nextcloud App Store | ⚠️ | – | ❌ | ✅ | ✅ |
+| In the Nextcloud App Store | ✅ | – | ❌ | ✅ | ✅ |
 | Made by the Joplin project | ❌ | ✅ | ❌ | ❌ | ⚠️ |
 | ***Speed*** <sup>[3](#n3)</sup> | | | | | |
 | First load on a new or public PC | 🚀 | 🐌 | 🚀🐌 | ❔ | 🐌 |
@@ -108,7 +110,7 @@ The numbers in the first column point to the [notes below the table](#notes-on-t
 **What runs where:** JoplinNC is a Joplin client on the Nextcloud server; the browser only shows the result. The Joplin web app is the full Joplin client (the mobile app) running in the browser, with all notes. Joplix is PHP on the Nextcloud server that reads Joplin's sync files directly from a folder in your Nextcloud files; its search runs in the browser.
 
 1. <a id="n1"></a>The Joplin web app syncs with your own Joplin Server. Joplix only reads a Nextcloud folder, so all your Joplin apps must sync to that folder (WebDAV).
-2. <a id="n2"></a>The Joplin web app has to be built from the Joplin sources and hosted with HTTPS and cross-origin isolation headers; this is not officially documented. Joplix is not in the App Store, and Nextcloud 35 needs `--force` to enable it. JoplinNC's App Store release is prepared ([docs/APPSTORE.md](docs/APPSTORE.md)).
+2. <a id="n2"></a>The Joplin web app has to be built from the Joplin sources and hosted with HTTPS and cross-origin isolation headers; this is not officially documented. Joplix is not in the App Store, and Nextcloud 35 needs `--force` to enable it. JoplinNC is in the [App Store](https://apps.nextcloud.com/apps/joplinnc).
 3. <a id="n3"></a>JoplinNC: the server already has every note, so the app opens at once: about 220 KB of app code (compressed), plus about 500 KB when the first note is opened. It syncs in the background (every 5 minutes by default), when the page opens and on demand (≈ 0.1 s when nothing changed). The Joplin web app must first sync **all** notes into the browser, which takes minutes for larger collections; later visits only sync the changes, if the browser still has the data. Joplix sends the full text of **all** notes to the browser on every load and re-reads every note on each request (3000 notes: 0.9 MB compressed, first note after 29 s, about 11 s to open a note and 18 s to save one).
 4. <a id="n4"></a>JoplinNC never stores notes in the browser and marks its responses `no-store`. The Joplin web app keeps a full, unencrypted copy of all notes in the browser's storage until the site data is cleared. Joplix keeps the full text of all notes and the last 30 opened notes in the browser's localStorage until you log out of Nextcloud.
 5. <a id="n5"></a>JoplinNC: Joplin Server or the sync folder **and** the Nextcloud database. Joplin web app: the sync target and every browser that was used. Joplix: the Nextcloud server (the sync folder, plus a full-text index and backup copies of edited notes in your files). With end-to-end encryption, JoplinNC's database holds the notes only encrypted (see the [security notes](#security-notes)).
@@ -131,11 +133,15 @@ The Joplin web app can be put behind your own reverse proxy login. Joplix needs 
 
 ## Install and update
 
-Nextcloud 33–35. Download `joplinnc-<version>.tar.gz` from the releases, unpack it into `apps/` (or `custom_apps/`) and enable *JoplinNC* under *Apps*, or `php occ app:enable joplinnc`.
+Nextcloud 33–35.
+
+**From the App Store** (recommended): open *Apps* as an administrator, search for *JoplinNC* (category *Organization*) and click *Download and enable*, or run `php occ app:install joplinnc`. Nextcloud then shows updates in *Apps* like for any other app.
+
+**By hand:** download `joplinnc-<version>.tar.gz` from the [releases](https://github.com/caco3/JoplinNC/releases), unpack it into `apps/` (or `custom_apps/`) and enable *JoplinNC* under *Apps*, or `php occ app:enable joplinnc`.
 
 ### Updating
 
-Replace the app's folder with the new version, then run the upgrade on the command line:
+Installed from the App Store, the app is updated like any other (*Apps → Updates*, or `php occ app:update joplinnc`). Installed by hand, replace the app's folder with the new version, then run the upgrade on the command line:
 
 ```sh
 php occ upgrade        # in a container: ./occ upgrade, from the Nextcloud folder
@@ -176,7 +182,7 @@ The same with occ: `occ config:app:set joplinnc drawio_url --value https://drawi
 - [x] Note history (Joplin revisions): view and restore older versions
 - [x] Insert links to other notes; show backlinks
 - [x] Translations: German (`de` informal, `de_DE` formal); more languages welcome, see [l10n/README.md](l10n/README.md)
-- [ ] Release on the Nextcloud App Store (prepared, see [docs/APPSTORE.md](docs/APPSTORE.md)); then link it from [Install and update](#install-and-update) and the top of this README
+- [x] Release on the [Nextcloud App Store](https://apps.nextcloud.com/apps/joplinnc) (since 0.22.0; how a release is made: [docs/APPSTORE.md](docs/APPSTORE.md))
 
 ### Open todos
 
@@ -199,7 +205,7 @@ From the code review and security audit of December 2026; the other findings are
 
 **Maintenance**
 - [x] Look at the open Dependabot alerts on GitHub and update the affected npm packages (0.10.1: patched renderer packages via npm `overrides`; the one left, `elliptic`, has no fixed release and is only used by the build).
-- [ ] Drop the `overrides` in `package.json` once `@joplin/renderer` ships patched markdown-it and KaTeX versions itself.
+- [ ] Drop the `overrides` in `package.json` once `@joplin/renderer` ships patched markdown-it, glob and moment versions itself (checked December 2026: even 3.8.2 still pins markdown-it 13.0.2, glob 11.1.0 and moment 2.30.1; only its KaTeX 0.18.7 is new enough).
 
 ## Not affiliated
 
