@@ -12,6 +12,12 @@ All test data is invented. Never add real notes.
 
 ## PHP unit tests (`tests/Unit/`)
 
+**Controller tests** (`tests/Unit/Controller/`, with the requests, the database and the sync target replaced by fakes; `\OC::$server` is a small test container, `FakeHttp` scripts the HTTP answers)
+- *ConnectionControllerTest*: get never returns password or session; the target is locked after the first sync; bad addresses, missing user or password are refused before any request; Joplin Server, WebDAV and folder connections are tested first and stored only when the test passes (a wrong password, an unreachable server, a missing `info.json` or folder store nothing); a failed change keeps the working connection and the cache; after the first sync another account, address or kind is refused (409); another target before the first sync clears the cache and the keys; test; disconnect deletes all local data and sends no request; rate limit and sensitive-parameter attributes
+- *E2eeControllerTest*: unlock decrypts a first part; a wrong master password is 403 and throttled; other errors are 409 and not throttled; lock; decrypt; `no-store`
+- *AdminControllerTest*: both settings saved and returned; one at a time; empty address turns draw.io off; no `https://` or an interval outside 5–1440 is 400 and stores nothing; admin only
+- *PageControllerTest*: main template; draw.io address goes to the frontend and into the frame CSP; off or invalid means no frame
+
 **ItemParserTest**: reading Joplin sync items
 - note title, body and properties; times become milliseconds; note without body
 - to-do fields; escaped properties are unescaped; items without title (tags, resources…)

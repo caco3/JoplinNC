@@ -5,6 +5,8 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Changed
+- Tests: unit tests for the connection, E2EE, admin and page controllers (56 tests, 200 in total).
+- `tools/preview-appinfo.py` shows the texts of `info.xml` as a page.
 - README: JoplinNC is in the Nextcloud App Store: link at the top, install and update instructions, comparison table.
 
 ## 0.22.0 – 2026-12-22

@@ -28,8 +28,6 @@ Nextcloud synchronisiert deine Notizen im Hintergrund vom **Joplin Server**, aus
 - Links zwischen Notizen, Rückverweise und Notizverlauf
 - Joplin-Ende-zu-Ende-Verschlüsselung: Das Master-Passwort wird einmal pro Sitzung abgefragt und nie gespeichert
 
-JoplinNC hält einen Zwischenspeicher deiner Notizen in Nextcloud. Beim Trennen wird er geleert und die Verbindung vergessen; deine Notizen am Synchronisationsziel bleiben unverändert.
-
 Nicht mit dem Joplin-Projekt oder der Nextcloud GmbH verbunden. Mit Unterstützung von KI entwickelt.]]></description>
     <!-- Set from the git tag by tools/package.sh (tools/version.sh); never edit it here. -->
     <version>0.0.0</version>

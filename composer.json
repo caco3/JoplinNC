@@ -13,6 +13,7 @@
 	},
 	"require-dev": {
 		"doctrine/dbal": "^4.2",
+		"guzzlehttp/guzzle": "^8.8",
 		"nextcloud/ocp": "^33.0",
 		"phpunit/phpunit": "^11.5"
 	},

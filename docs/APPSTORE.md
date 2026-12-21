@@ -42,6 +42,10 @@ In GitHub → Settings → Secrets and variables → Actions:
 
 ## 4. Each release
 
+Before changing the texts in `appinfo/info.xml`: `tools/preview-appinfo.py --open` shows the name, summary and description
+(English and German) as a page, a rough imitation of the store listing. The store checks `info.xml` only when a release is
+uploaded, and takes the listing from it.
+
 1. Add a `## <version> – <date>` section to `CHANGELOG.md` and commit. The version is not set anywhere else:
    `tools/version.sh` takes it from the tag and `tools/package.sh` writes it into the packed `info.xml`.
 2. `git tag -a v<version> -m "JoplinNC <version>" && git push origin v<version>`: the Release workflow runs the
