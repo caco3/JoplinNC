@@ -120,6 +120,16 @@ All test data is invented. Never add real notes.
 
 **util.test.js**: tick and untick the n-th checklist item (skipping code blocks, changing nothing else); overdue to-dos; byte sizes; Joplin note links (escaping, fallback to the id)
 
+**components/** (`@vue/test-utils` on jsdom; `tests/js/setup.js` adds what jsdom lacks, such as `ResizeObserver`; `@nextcloud/vue` is processed by Vite, see `vitest.config.js`): the API, the router and the logged-in user are mocked
+- *UnlockView*: unlocks, decrypts what is pending until done or no progress, shows a wrong password, empty password not submitted
+- *AdminSettings*: loads and saves the settings (trimmed address, interval as number, empty address when diagrams are off), shows server and network errors
+- *NoteLinkDialog*: recent notes, the edited note left out, at most 50, search after a pause, outdated answers ignored, keyboard selection, pick
+- *HistoryDialog*: versions newest first, encrypted and unreadable versions, nothing to restore for the current or an equal version, the current text saved before restoring, read-only mode
+- *FolderItem*: sub-notebooks, expand state, count, select / rename / trash passed up
+- *NoteList*: titles, count, empty and error states, notebook names, links, due dates, sort direction, search, sync error card, trashed notebooks
+- *DiagramDialog*: draw.io protocol (init, save, export, exit), SVG or PNG, errors on saving, messages from other origins or windows ignored, Escape
+- *SettingsDialog*: three kinds of target, connect / test and save / disconnect, locked fields after the first sync, http:// warning, folder defaults, "this Nextcloud" for WebDAV, administration link for admins only
+
 ## Integration tests (`tests/integration/`)
 
 `run.sh` packs the app and starts three containers with Docker Compose:
