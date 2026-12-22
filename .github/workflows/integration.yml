@@ -3,10 +3,17 @@
 # with Joplin Server, a WebDAV folder and an end-to-end encrypted WebDAV folder.
 name: Integration
 
+# Not for commits that only change documentation (Markdown files, docs/); run it by hand if needed.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
 
 # A newer commit on the same branch or pull request makes the run of the older one pointless.
