@@ -4,6 +4,8 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## 0.23.0 – 2026-12-22
+
 ### Changed
 - Tests: unit tests for all controllers, for `ItemRepository` (on an in-memory SQLite), for the background job and for `ClientFactory`: 350 tests. Component tests (Vitest with `@vue/test-utils`) for all Vue components.
 - `tools/preview-appinfo.py` shows the texts of `info.xml` as a page.
