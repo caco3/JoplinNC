@@ -577,6 +577,39 @@ describe('App', () => {
 			expect(wrapper.vm.folders).toHaveLength(3)
 		})
 
+		it('exports a note, several notes, a notebook or everything', async () => {
+			const wrapper = await start(connected(), '#/all/note/' + N1)
+			view(wrapper).vm.$emit('export')
+			await flushPromises()
+			expect(wrapper.vm.exporting).toEqual({ text: 'The note "First"', file: 'First', what: { notes: [N1] } })
+			list(wrapper).vm.$emit('batch', 'export', [N1, N2])
+			await flushPromises()
+			expect(wrapper.vm.exporting).toEqual({ text: '2 notes', file: 'Joplin', what: { notes: [N1, N2] } })
+			wrapper.findComponent({ name: 'FolderItem' }).vm.$emit('export', F1)
+			expect(wrapper.vm.exporting).toEqual({ text: 'The notebook "Work" with everything in it', file: 'Work', what: { folder: F1 } })
+			wrapper.findComponent({ name: 'SettingsDialog' }).vm.$emit('export')
+			expect(wrapper.vm.exporting).toEqual({ text: 'All notebooks and notes', file: 'Joplin', what: {} })
+			await flushPromises()
+			wrapper.findComponent({ name: 'ExportDialog' }).vm.$emit('close')
+			await flushPromises()
+			expect(wrapper.findComponent({ name: 'ExportDialog' }).exists()).toBe(false)
+		})
+
+		it('shows the notebook that was imported', async () => {
+			const wrapper = await start()
+			wrapper.findComponent({ name: 'SettingsDialog' }).vm.$emit('import')
+			await flushPromises()
+			const dialog = wrapper.findComponent({ name: 'ImportDialog' })
+			expect(dialog.props('notebooks').map((folder) => folder.id)).toEqual([F1, F2, F3])
+			dialog.vm.$emit('done', F3)
+			await flushPromises()
+			expect(wrapper.vm.selection).toEqual({ kind: 'folder', id: F3 })
+			expect(wrapper.findComponent({ name: 'ImportDialog' }).exists()).toBe(true)
+			dialog.vm.$emit('close')
+			await flushPromises()
+			expect(wrapper.findComponent({ name: 'ImportDialog' }).exists()).toBe(false)
+		})
+
 		it('duplicates a note with its tags', async () => {
 			const wrapper = await withNote()
 			wrapper.vm.note = { id: N1, title: 'List', body: 'text', parentId: F3, isTodo: true, todoDue: 7, tags: [{ id: T1, title: 'urgent' }], markupLanguage: 1 }

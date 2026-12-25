@@ -112,6 +112,19 @@
 				{{ t('Nextcloud then sends a notification at the due time, in the browser and in the Nextcloud apps on your phone and computer. If Joplin also reminds you there, you get both.') }}
 			</p>
 		</NcAppSettingsSection>
+		<NcAppSettingsSection v-if="configured" id="joplinnc-files" :name="t('Import and export')">
+			<p class="connection__hint">
+				{{ t('Notes, notebooks, tags and attachments as a file of the Joplin apps (JEX) or as Markdown files. You can export single notebooks and notes from their menus.') }}
+			</p>
+			<div class="connection__files">
+				<NcButton @click="$emit('import')">
+					{{ t('Import') }}
+				</NcButton>
+				<NcButton @click="$emit('export')">
+					{{ t('Export all notes') }}
+				</NcButton>
+			</div>
+		</NcAppSettingsSection>
 		<!-- Only for admins: where the settings for all users are. -->
 		<NcAppSettingsSection v-if="isAdmin" id="joplinnc-admin" :name="t('For all users')">
 			<p class="connection__hint">
@@ -150,7 +163,7 @@ export default {
 		/** The user setting: notifications for to-dos that are due. */
 		reminders: { type: Boolean, default: false },
 	},
-	emits: ['update:open', 'update:reminders', 'changed'],
+	emits: ['update:open', 'update:reminders', 'changed', 'import', 'export'],
 	data() {
 		return { target: 'joplinserver', serverUrl: '', email: '', password: '', configured: false, saved: null, targetLocked: false, busy: false, error: '', result: null, loading: false }
 	},
@@ -274,7 +287,7 @@ export default {
 <style scoped>
 .connection { display: flex; flex-direction: column; gap: 12px; }
 .connection__hint { color: var(--color-text-maxcontrast); margin-bottom: 8px; }
-.connection__buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.connection__buttons, .connection__files { display: flex; gap: 8px; flex-wrap: wrap; }
 .connection__target { display: flex; flex-direction: column; padding: 2px 0; }
 .connection__target-name { font-weight: bold; }
 .connection__target-text { color: var(--color-text-maxcontrast); }

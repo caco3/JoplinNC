@@ -8,6 +8,7 @@ namespace OCA\JoplinNC\Tests\Unit\Controller;
 
 use OCA\JoplinNC\Controller\NotesController;
 use OCA\JoplinNC\Db\ItemRepository;
+use OCA\JoplinNC\Service\AttachmentService;
 use OCA\JoplinNC\Service\ClientFactory;
 use OCA\JoplinNC\Service\CredentialStore;
 use OCA\JoplinNC\Service\E2eeService;
@@ -95,7 +96,7 @@ class NotesControllerTest extends ControllerTestCase {
 	private function controller(): NotesController {
 		$request = $this->createMock(IRequest::class);
 		$request->method('getParam')->willReturnCallback(fn (string $key, $default = null) => $key === 'limit' && $this->limitParam !== null ? $this->limitParam : $default);
-		return new NotesController($request, $this->session(), $this->items, $this->sync, $this->credentials, $this->clients, $this->resourceCache, $this->userConfig, $this->e2ee, $this->timeZone());
+		return new NotesController($request, $this->session(), $this->items, $this->sync, $this->credentials, new AttachmentService($this->clients, $this->resourceCache, $this->items, $this->e2ee), $this->userConfig, $this->e2ee, $this->timeZone());
 	}
 
 	private function timeZone(): IDateTimeZone {
@@ -344,7 +345,7 @@ class NotesControllerTest extends ControllerTestCase {
 
 	/** @param array<string, mixed> $extra */
 	private function resource(string $mime = 'image/png', string $title = 'photo', string $ext = 'png', array $extra = []): void {
-		$this->rows[self::RES] = $extra + ['id' => self::RES, 'item_type' => ItemParser::TYPE_RESOURCE, 'mime' => $mime, 'title' => $title, 'file_extension' => $ext, 'meta' => '{}'];
+		$this->rows[self::RES] = $extra + ['item_id' => self::RES, 'item_type' => ItemParser::TYPE_RESOURCE, 'mime' => $mime, 'title' => $title, 'file_extension' => $ext, 'meta' => '{}'];
 	}
 
 	private function fetch(bool $download = false): DataDisplayResponse|JSONResponse {
@@ -488,7 +489,7 @@ class NotesControllerTest extends ControllerTestCase {
 	}
 
 	public function testNotLoggedInIsAnError(): void {
-		$c = new NotesController($this->createMock(IRequest::class), $this->session(false), $this->items, $this->sync, $this->credentials, $this->clients, $this->resourceCache, $this->userConfig, $this->e2ee, $this->timeZone());
+		$c = new NotesController($this->createMock(IRequest::class), $this->session(false), $this->items, $this->sync, $this->credentials, new AttachmentService($this->clients, $this->resourceCache, $this->items, $this->e2ee), $this->userConfig, $this->e2ee, $this->timeZone());
 		$this->expectException(\RuntimeException::class);
 		$c->folders();
 	}

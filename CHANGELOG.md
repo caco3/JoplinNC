@@ -20,6 +20,7 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 - Print a note or save it as PDF (note menu)
 - Duplicate a note with its tags (note menu)
 - **Reminders:** a Nextcloud notification when a to-do is due, in the browser and in the Nextcloud apps (off by default, see Settings → Reminders). Titles of end-to-end encrypted notes are not part of it while they are locked.
+- **Import and export:** all notes, a notebook or single notes as JEX file of the Joplin apps or as Markdown files in a ZIP archive; import of both, also of Markdown files from other programs (Settings → Import and export, and the menus of notebooks and notes)
 
 ### Fixed
 - Text that could not be saved yet is no longer lost when you go back in the browser, open the same note again, create another note, enter a new password in the settings, a refresh fails, or the notes are locked meanwhile (session expired): the editor stays open, and after unlocking the text is saved.

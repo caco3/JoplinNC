@@ -371,6 +371,12 @@ class SyncService {
 		return true;
 	}
 
+	/** Number of items that are missing here because the database refused them. */
+	public function countRejected(string $userId): int {
+		$ids = json_decode($this->getState($userId, self::REJECTED), true);
+		return is_array($ids) ? count($ids) : 0;
+	}
+
 	/** Reads the items again that the database refused in an earlier sync. */
 	private function retryRejected(string $userId, SyncTarget $client, string $generation): int {
 		$ids = json_decode($this->getState($userId, self::REJECTED), true);

@@ -8,9 +8,10 @@
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readArchive } from '../../src/archive.js'
 import { buildVersions, revisionFor } from '../../src/revisions.js'
 import { browserChecks } from './browser.mjs'
 
@@ -61,12 +62,16 @@ function compose(...args) {
 	return execFileSync('docker', ['compose', '-f', join(HERE, 'docker-compose.yml'), ...args], { encoding: 'utf8', maxBuffer: 64 << 20 })
 }
 const occ = (...args) => compose('exec', '-T', '-u', 'www-data', 'nextcloud', 'php', 'occ', ...args)
+/** Writes a file where the Joplin terminal app can read it. */
+function toCli(path, content) {
+	execFileSync('docker', ['compose', '-f', join(HERE, 'docker-compose.yml'), 'exec', '-T', 'cli', 'sh', '-c', `base64 -d > ${path}`], { input: content.toString('base64') })
+}
 /** Joplin terminal app with the profile of a target; returns its output. */
 function joplin(target, ...args) {
 	try {
 		return compose('exec', '-T', 'cli', 'joplin', '--profile', '/data/' + target, ...args)
 	} catch (e) {
-		return (e.stdout || '') + (e.stderr || '')
+		return (e.stdout || '') + (e.stderr || '') + ` (exit ${e.status ?? e.signal})`
 	}
 }
 
@@ -497,6 +502,40 @@ async function run(target) {
 	await nc.put('/api/notes/' + dueNote?.id, { baseUpdatedTime: dueNote?.baseUpdatedTime, todoCompleted: true })
 	check('reminder: gone when the to-do is completed', (await nc.notifications()).length === 0)
 
+	// Export: a new profile of the Joplin app reads the JEX file; the Markdown files are compared with the notes
+	await nc.syncAll()
+	const exported = async (format) => (await nc.request('POST', '/api/export', { format }, { raw: true })).blob()
+	const basics = await nc.noteByTitle('Markdown basics')
+	const jex = await exported('jex')
+	const jexPath = `/data/export-${target}.jex`
+	toCli(jexPath, Buffer.from(await jex.arrayBuffer()))
+	const newProfile = `import-${target}`
+	const importOut = joplin(newProfile, 'import', jexPath, '--format', 'jex')
+	joplin(newProfile, 'use', top.title)
+	const inJoplin = joplin(newProfile, 'cat', 'Markdown basics')
+	const important = joplin(newProfile, 'tag', 'list', 'important')
+	check('export: Joplin imports the JEX file, with tags', basics && inJoplin.trim() === `Markdown basics\n\n${basics.body}`.trim() && important.includes('Markdown basics'), `${importOut} ${important} ${inJoplin}`)
+	const entries = await readArchive(await exported('md'))
+	const file = async (name) => (await entries.find((entry) => entry.name === name)?.read()) ?? new Blob([])
+	const basicsFile = await (await file(`${top.title}/Markdown basics.md`)).text()
+	check('export: Markdown files with front matter', basicsFile.startsWith('---\ntitle: Markdown basics\n') && basicsFile.includes('\n  - important\n') && basicsFile.endsWith(`---\n\n${basics?.body}`), `${entries.map((entry) => entry.name)} ${basicsFile}`)
+	const imageFile = await (await file(`${top.title}/With image.md`)).text()
+	const picturePath = /\]\(\.\.\/(_resources\/[^)]+\.png)\)/.exec(imageFile)?.[1]
+	const picture = Buffer.from(await (await file(decodeURIComponent(picturePath ?? ''))).arrayBuffer())
+	check('export: attachments, linked by their path', readdirSync(ATTACHMENTS).some((name) => sha256(readFileSync(join(ATTACHMENTS, name))) === sha256(picture)), `${picturePath} ${imageFile}`)
+	check('export: nothing missing', !entries.some((entry) => entry.name === 'not-exported.txt') && !(await jex.text()).includes('not-exported.txt'))
+
+	// Import: several notes with ids of the browser's choice; sending them again changes nothing
+	const chosen = ['a', 'b'].map((c) => c.repeat(31) + '1')
+	const toImport = chosen.map((id, i) => ({ id, parentId: top.id, title: 'Imported ' + i, body: `See :/${chosen[1 - i]}`, tags: ['imported'], properties: { createdTime: 1e12 } }))
+	const importedNotes = await nc.post('/api/notes/import', { notes: toImport })
+	const again = await nc.post('/api/notes/import', { notes: toImport.map((note) => ({ ...note, title: 'Changed' })) })
+	const importedNote = (await nc.get('/api/notes/' + chosen[0])).note
+	check('import: notes created with their ids, once', importedNotes.done?.length === 2 && again.done?.length === 2 && importedNote?.title === 'Imported 0' && importedNote.tags.length === 1 && importedNote.createdTime === 1e12, JSON.stringify([importedNotes, again, importedNote]))
+	await cliSync(target)
+	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
+	check('Joplin: imported notes', joplin(target, 'cat', chosen[1]).includes('See :/' + chosen[0]) && joplin(target, 'tag', 'list', 'imported').includes('Imported 1'))
+
 	// Full re-read (mark and sweep): a local item that is not on the sync target is removed
 	const ghostSource = await nc.noteByTitle('Markdown basics')
 	const ghost = 'deadbeef'.repeat(4)
@@ -531,6 +570,8 @@ async function run(target) {
 
 	// Encryption turned on later in a Joplin app: the plain copies are removed
 	if (!cfg.e2ee) {
+		// First the changes made in the browser: Joplin only encrypts the notes it knows, and those it did not have yet stay plain.
+		await cliSync(target)
 		const enableOut = joplin(target, 'e2ee', 'enable', '--password', 'Later-Master-1')
 		// The CLI may stop its first sync after enabling (it re-uploads every item): sync again until it is done.
 		let cliOut = ''

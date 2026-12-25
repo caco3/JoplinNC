@@ -116,6 +116,12 @@
 							</template>
 							{{ t('Print or save as PDF') }}
 						</NcActionButton>
+						<NcActionButton v-if="!note.deletedTime && !note.isConflict" :close-after-click="true" @click="$emit('export')">
+							<template #icon>
+								<NcIconSvgWrapper :path="mdiExportVariant" />
+							</template>
+							{{ t('Export') }}
+						</NcActionButton>
 						<NcActionLink :href="noteLink" :close-after-click="true" target="_blank">
 							<template #icon>
 								<NcIconSvgWrapper :path="mdiOpenInNew" />
@@ -282,10 +288,12 @@
 
 <script>
 import {
-	mdiAlarm, mdiAlarmOff, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown, mdiChevronRight, mdiClose, mdiContentDuplicate, mdiDeleteForeverOutline, mdiDeleteOutline, mdiDeleteRestore, mdiDownload, mdiFileDocumentOutline,
-	mdiFileImageOutline, mdiFileMusicOutline, mdiFileOutline, mdiFilePdfBox, mdiFileVideoOutline,
-	mdiFolderMoveOutline, mdiFolderOutline, mdiHistory, mdiLinkVariant, mdiMapMarkerOutline, mdiNoteTextOutline,
-	mdiOpenInNew, mdiPaperclip, mdiPencilOutline, mdiPrinterOutline, mdiTagOutline, mdiTagPlusOutline,
+	mdiAlarm, mdiAlarmOff, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
+	mdiChevronRight, mdiClose, mdiContentDuplicate, mdiDeleteForeverOutline, mdiDeleteOutline, mdiDeleteRestore,
+	mdiDownload, mdiExportVariant, mdiFileDocumentOutline, mdiFileImageOutline, mdiFileMusicOutline, mdiFileOutline,
+	mdiFilePdfBox, mdiFileVideoOutline, mdiFolderMoveOutline, mdiFolderOutline, mdiHistory, mdiLinkVariant,
+	mdiMapMarkerOutline, mdiNoteTextOutline, mdiOpenInNew, mdiPaperclip, mdiPencilOutline, mdiPrinterOutline,
+	mdiTagOutline, mdiTagPlusOutline,
 } from '@mdi/js'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActionInput from '@nextcloud/vue/components/NcActionInput'
@@ -341,7 +349,7 @@ export default {
 		allTags: { type: Array, default: () => [] },
 	},
 	emits: ['open-note', 'select-tag', 'select-folder', 'edit', 'done-editing', 'saved', 'conflict', 'deleted',
-		'update', 'move', 'duplicate', 'trash', 'restore', 'delete', 'add-tag', 'remove-tag'],
+		'update', 'move', 'duplicate', 'export', 'trash', 'restore', 'delete', 'add-tag', 'remove-tag'],
 	data() {
 		return {
 			html: '',
@@ -356,7 +364,7 @@ export default {
 			mdiAlarm, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
 			mdiChevronRight, mdiDownload, mdiFolderOutline, mdiMapMarkerOutline, mdiNoteTextOutline, mdiOpenInNew,
 			mdiPaperclip, mdiTagOutline, mdiAlarmOff, mdiDeleteOutline, mdiDeleteRestore, mdiFolderMoveOutline,
-			mdiPencilOutline, mdiClose, mdiDeleteForeverOutline, mdiTagPlusOutline, mdiPrinterOutline, mdiContentDuplicate,
+			mdiPencilOutline, mdiClose, mdiDeleteForeverOutline, mdiTagPlusOutline, mdiPrinterOutline, mdiContentDuplicate, mdiExportVariant,
 			addingTag: false,
 			newTag: '',
 			/** draw.io diagram being edited: { id, data, title } */

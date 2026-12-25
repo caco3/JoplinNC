@@ -50,6 +50,7 @@ JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcl
 - draw.io diagrams: create them in the editor, click a diagram to change it. Compatible with the Joplin draw.io plugin, so the diagrams can also be edited in Joplin desktop
 - Templates: notes with the tag `template` (see [Templates](#templates)); duplicate notes
 - Print a note or save it as PDF
+- Import and export as JEX file of the Joplin apps or as Markdown files (see [Import and export](#import-and-export))
 - Move notes to another notebook; move notes and whole notebooks to the trash and back; delete for good, or empty the trash
 - Select several notes to move, tag, complete, trash, restore or delete them at once
 - Note history: older versions saved by Joplin (and by JoplinNC before it changes a note) can be viewed and restored; the history is shared with the Joplin apps
@@ -202,6 +203,22 @@ template_tags: work, meeting
 ### Reminders
 
 Turn on *Settings → Reminders* to get a Nextcloud notification when a to-do is due: in the browser, and in the Nextcloud apps on your phone and computer. It comes with the next run of Nextcloud's background jobs, so within about 5 minutes with the recommended cron setup. A to-do that reaches Nextcloud only after its due time is not reported. With end-to-end encryption, JoplinNC knows the due time of a to-do that is new or was changed in another Joplin app only after you unlocked your notes once, and the notification has no title while your notes are locked.
+
+### Import and export
+
+*Settings → Import and export* exports everything; the menus of a notebook and a note, and the selection of several notes, export only these. There are two formats:
+
+- **Joplin (JEX)**: the archive format of the Joplin apps, with notebooks, notes with all their properties, tags and attachments.
+- **Markdown (ZIP)**: a folder for each notebook and a Markdown file for each note, with its properties at the beginning (front matter, as in Joplin's *MD - Markdown + Front Matter*), and the attachments in `_resources`. Links between the notes and to attachments work in other programs, too.
+
+The trash, conflict copies and the note history are not exported. The file is **not encrypted**, also when your notes are end-to-end encrypted (they have to be unlocked for it). If something could not be read, an attachment missing on the sync target for example, the file contains the rest and a list `not-exported.txt`, and JoplinNC tells you. There is no export before the first sync has finished.
+
+Import reads JEX files, single Markdown, text and HTML files, and ZIP archives with Markdown files, folders and attachments, for example from Joplin or Obsidian. The browser reads the file and sends its notes in portions to your Nextcloud, so also large files work. Everything is created anew: notes that you have are never changed, and a file imported twice makes copies. If the import ends early, it says how many notes were created.
+
+- **Links:** paths between the files become links between the notes, also links by name as in Obsidian (`[[Note#Heading|text]]`, `![[picture.png|300]]`). An embedded note becomes a link to it. What has no matching file stays as it is.
+- **Properties** at the beginning of a Markdown file (title, dates, tags, author, source, to-do, position) become those of the note. If one of them has no place in Joplin, the whole header stays in the text, too.
+- **Text files** may be UTF-8, UTF-16 or in the encoding of old Windows programs (Windows-1252).
+- **Not imported**, and listed in the dialog: files that cannot be read, locked or encrypted notes, and files that no note links to. The trash and conflict copies in a JEX file and the settings folders of programs (`.obsidian` for example) are left out silently. A ZIP archive must not have a password.
 
 ### Admin settings
 

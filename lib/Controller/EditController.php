@@ -57,6 +57,42 @@ class EditController extends Controller {
 	}
 
 	/**
+	 * Creates several notes under one sync lock, for the import. Each one has the parameters of
+	 * createNote() and an id chosen by the browser, so that the notes can link to each other. A
+	 * note that exists already stays as it is, so a request can be repeated. Answers like changeNotes().
+	 * @param list<array<string, mixed>> $notes
+	 */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/notes/import')]
+	public function importNotes(array $notes): JSONResponse {
+		if (count($notes) > self::MAX_BATCH) {
+			return $this->error('Too many notes at once.', Http::STATUS_BAD_REQUEST);
+		}
+		$byId = [];
+		foreach ($notes as $note) {
+			if (is_array($note) && is_string($note['id'] ?? null)) {
+				$text = fn (string $key) => is_scalar($note[$key] ?? null) ? (string)$note[$key] : '';
+				$list = fn (string $key) => is_array($note[$key] ?? null) ? $note[$key] : [];
+				$byId[$note['id']] = [
+					'id' => $note['id'], 'parentId' => $text('parentId'), 'title' => $text('title'), 'body' => $text('body'),
+					'isTodo' => (bool)$text('isTodo'), 'todoDue' => (int)$text('todoDue'),
+					'tags' => array_filter($list('tags'), 'is_string'), 'properties' => array_filter($list('properties'), 'is_scalar'),
+				];
+			}
+		}
+		return $this->run(fn (string $uid) => $this->writer->forEachNote($uid, array_map('strval', array_keys($byId)),
+			function (string $id) use ($uid, $byId) {
+				try {
+					$this->writer->createNote($uid, $byId[$id]);
+				} catch (WriteException $e) {
+					if ($e->getHttpStatus() !== Http::STATUS_CONFLICT) {
+						throw $e;
+					}
+				}
+			}));
+	}
+
+	/**
 	 * Only the given fields change. $baseUpdatedTime: the note version the user edited
 	 * (its "baseUpdatedTime" from GET /api/notes/{id}); needed for title/body changes.
 	 * $merge: if the text was changed elsewhere since then, save nothing and answer
@@ -187,8 +223,8 @@ class EditController extends Controller {
 
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'POST', url: '/api/folders')]
-	public function createFolder(string $title, string $parentId = ''): JSONResponse {
-		return $this->run(fn (string $uid) => $this->writer->createFolder($uid, $title, $parentId));
+	public function createFolder(string $title, string $parentId = '', string $icon = ''): JSONResponse {
+		return $this->run(fn (string $uid) => $this->writer->createFolder($uid, $title, $parentId, $icon));
 	}
 
 	#[NoAdminRequired]

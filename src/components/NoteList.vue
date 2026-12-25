@@ -151,6 +151,12 @@
 							</NcActionButton>
 						</template>
 					</template>
+					<NcActionButton v-if="view !== 'conflicts'" :close-after-click="true" @click="batch('export')">
+						<template #icon>
+							<NcIconSvgWrapper :path="mdiExportVariant" />
+						</template>
+						{{ t('Export') }}
+					</NcActionButton>
 					<NcActionButton :close-after-click="true" @click="batch('trash')">
 						<template #icon>
 							<NcIconSvgWrapper :path="mdiDeleteOutline" />
@@ -270,8 +276,9 @@
 <script>
 import {
 	mdiAlarm, mdiAlertOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiCheckboxMultipleMarkedOutline,
-	mdiDeleteForeverOutline, mdiDeleteOutline, mdiDeleteRestore, mdiFileDocumentPlusOutline, mdiFolderMoveOutline, mdiFolderOutline, mdiMagnify,
-	mdiNoteTextOutline, mdiPlus, mdiSortAscending, mdiSortDescending, mdiSortVariant, mdiTagOffOutline, mdiTagPlusOutline,
+	mdiDeleteForeverOutline, mdiDeleteOutline, mdiDeleteRestore, mdiExportVariant, mdiFileDocumentPlusOutline,
+	mdiFolderMoveOutline, mdiFolderOutline, mdiMagnify, mdiNoteTextOutline, mdiPlus, mdiSortAscending,
+	mdiSortDescending, mdiSortVariant, mdiTagOffOutline, mdiTagPlusOutline,
 } from '@mdi/js'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActionCaption from '@nextcloud/vue/components/NcActionCaption'
@@ -332,7 +339,7 @@ export default {
 	data() {
 		return {
 			mdiAlarm, mdiAlertOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiMagnify, mdiNoteTextOutline,
-			mdiCheckboxMultipleMarkedOutline, mdiFileDocumentPlusOutline, mdiDeleteForeverOutline, mdiDeleteOutline, mdiFolderMoveOutline, mdiTagOffOutline, mdiTagPlusOutline,
+			mdiCheckboxMultipleMarkedOutline, mdiFileDocumentPlusOutline, mdiDeleteForeverOutline, mdiDeleteOutline, mdiExportVariant, mdiFolderMoveOutline, mdiTagOffOutline, mdiTagPlusOutline,
 			/** Choosing several notes: a click selects instead of opening. */
 			selecting: false,
 			/** Ids of the selected notes. */

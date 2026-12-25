@@ -4,12 +4,13 @@ import { generateUrl } from '@nextcloud/router'
 
 export const appUrl = (path) => generateUrl('/apps/joplinnc' + path)
 
-async function call(method, path, data, params) {
+async function call(method, path, data, params, responseType) {
 	try {
-		const response = await axios({ method, url: appUrl(path), data, params })
+		const response = await axios({ method, url: appUrl(path), data, params, responseType })
 		return response.data
 	} catch (e) {
-		const error = new Error(e.response?.data?.error || e.message)
+		const answer = e.response?.data instanceof Blob ? await e.response.data.text().then(JSON.parse).catch(() => null) : e.response?.data
+		const error = new Error(answer?.error || e.message)
 		error.status = e.response?.status || 0
 		throw error
 	}
@@ -29,10 +30,14 @@ export const api = {
 	saveRevision: (id, data) => call('post', '/api/notes/' + id + '/revisions', data),
 	saveSettings: (settings) => call('post', '/api/settings', { settings }),
 	createNote: (data) => call('post', '/api/notes', data),
+	/** Creates several notes with ids chosen here, see EditController::importNotes(). */
+	importNotes: (notes) => call('post', '/api/notes/import', { notes }),
+	/** An archive as a Blob, see ExportController. */
+	exportNotes: (what) => call('post', '/api/export', what, undefined, 'blob'),
 	updateNote: (id, changes) => call('put', '/api/notes/' + id, changes),
 	trashNote: (id) => call('post', '/api/notes/' + id + '/trash'),
 	restoreNote: (id) => call('post', '/api/notes/' + id + '/restore'),
-	createFolder: (title, parentId = '') => call('post', '/api/folders', { title, parentId }),
+	createFolder: (title, parentId = '', icon = '') => call('post', '/api/folders', { title, parentId, icon }),
 	renameFolder: (id, title) => call('put', '/api/folders/' + id, { title }),
 	moveFolder: (id, parentId) => call('post', '/api/folders/' + id + '/move', { parentId }),
 	trashFolder: (id) => call('post', '/api/folders/' + id + '/trash'),

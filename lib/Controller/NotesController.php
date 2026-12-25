@@ -8,14 +8,12 @@ namespace OCA\JoplinNC\Controller;
 
 use OCA\JoplinNC\AppInfo\Application;
 use OCA\JoplinNC\Db\ItemRepository;
-use OCA\JoplinNC\Service\ClientFactory;
+use OCA\JoplinNC\Service\AttachmentService;
 use OCA\JoplinNC\Service\CredentialStore;
 use OCA\JoplinNC\Service\E2eeService;
 use OCA\JoplinNC\Service\JoplinCryptoException;
 use OCA\JoplinNC\Service\ItemParser;
-use OCA\JoplinNC\Service\SyncTarget;
 use OCA\JoplinNC\Service\JoplinServerException;
-use OCA\JoplinNC\Service\ResourceCache;
 use OCA\JoplinNC\Service\SearchQuery;
 use OCA\JoplinNC\Service\SyncService;
 use OCP\AppFramework\Controller;
@@ -56,8 +54,7 @@ class NotesController extends Controller {
 		private ItemRepository $items,
 		private SyncService $sync,
 		private CredentialStore $credentials,
-		private ClientFactory $clients,
-		private ResourceCache $resourceCache,
+		private AttachmentService $attachments,
 		private IUserConfig $userConfig,
 		private E2eeService $e2ee,
 		private IDateTimeZone $timeZone,
@@ -187,29 +184,17 @@ class NotesController extends Controller {
 			return new JSONResponse(['error' => 'Attachment not found'], Http::STATUS_NOT_FOUND);
 		}
 
-		$content = $this->resourceCache->get($userId, $id);
+		try {
+			$content = $this->attachments->content($userId, $row);
+		} catch (JoplinServerException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_GATEWAY);
+		} catch (JoplinCryptoException $e) {
+			return new JSONResponse(['error' => 'This attachment is encrypted. Unlock your notes first.'], Http::STATUS_LOCKED);
+		}
 		if ($content === null) {
-			try {
-				$client = $this->clients->forUser($userId);
-				$content = $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getItemContent('.resource/' . $id));
-			} catch (JoplinServerException $e) {
-				return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_GATEWAY);
-			}
-			if ($content === null) {
-				return new JSONResponse(['error' => 'Attachment content not found on Joplin Server'], Http::STATUS_NOT_FOUND);
-			}
-			$this->resourceCache->put($userId, $id, $content);
+			return new JSONResponse(['error' => 'Attachment content not found on Joplin Server'], Http::STATUS_NOT_FOUND);
 		}
-
 		$meta = $this->items->meta($row);
-		if (!empty($meta['encryption_blob_encrypted'])) {
-			// The cache keeps the blob as stored on the sync target, i.e. encrypted.
-			try {
-				$content = $this->e2ee->decryptFile($userId, $content);
-			} catch (JoplinCryptoException $e) {
-				return new JSONResponse(['error' => 'This attachment is encrypted. Unlock your notes first.'], Http::STATUS_LOCKED);
-			}
-		}
 		$mime = $this->items->field($row, 'mime') ?: 'application/octet-stream';
 		$name = $this->downloadName($this->items->field($row, 'title'), (string)$row['file_extension'] ?: (string)($meta['file_extension'] ?? ''), $id);
 		// Only show inline what browsers can display safely; everything else is downloaded.

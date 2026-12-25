@@ -246,4 +246,39 @@ class OrganiseTest extends TestCase {
 		$this->assertSame(0, (int)$this->remoteItem($id)['todo_completed']);
 		$this->assertSame(1, (int)$this->remoteItem($id)['markup_language']);
 	}
+
+	// ---------------------------------------------------------------- import
+
+	public function testANoteWithAChosenIdNeverReplacesAnother(): void {
+		$folder = $this->folder(1, 'Work');
+		$id = self::id('abc');
+		$this->assertSame($id, $this->writer->createNote(self::USER, ['id' => $id, 'parentId' => $folder, 'title' => 'New'])['id']);
+		$this->assertSame('New', $this->remoteItem($id)['title']);
+
+		$onlyRemote = $this->note(2, 'Not synced yet', $folder);
+		$this->items->delete(self::USER, $onlyRemote);
+		foreach ([$id, $onlyRemote] as $existing) {
+			$before = $this->remote;
+			try {
+				$this->writer->createNote(self::USER, ['id' => $existing, 'parentId' => $folder, 'title' => 'Other', 'tags' => ['x']]);
+				$this->fail('expected an error');
+			} catch (WriteException $e) {
+				$this->assertSame(409, $e->getHttpStatus());
+			}
+			$this->assertSame($before, $this->remote);
+		}
+	}
+
+	public function testAChosenIdMustBeAnId(): void {
+		$this->expectException(WriteException::class);
+		$this->writer->createNote(self::USER, ['id' => '../x', 'parentId' => $this->folder(1, 'Work'), 'title' => 'New']);
+	}
+
+	public function testAnImportedNotebookKeepsItsIcon(): void {
+		$icon = '{"type":1,"emoji":"📁","name":"","dataUrl":""}';
+		$id = $this->writer->createFolder(self::USER, 'Work', '', $icon)['id'];
+		$this->assertSame($icon, $this->remoteItem($id)['icon']);
+		$this->assertSame('📁', $this->items->folders(self::USER)[0]['icon']);
+		$this->assertSame('', $this->remoteItem($this->writer->createFolder(self::USER, 'Other', '', "x\nid: 1")['id'])['icon']);
+	}
 }

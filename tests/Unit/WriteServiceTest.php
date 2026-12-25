@@ -78,6 +78,7 @@ class WriteServiceTest extends TestCase {
 		});
 		$items->method('meta')->willReturnCallback(fn (array $row) => ['id' => $row['item_id'], 'type_' => 1, 'parent_id' => NoteText::id('f'), 'updated_time' => 1]);
 		$items->method('field')->willReturnCallback(fn (array $row, string $col) => (string)$row[$col]);
+		$items->method('item')->willReturnCallback(fn (array $row) => ['id' => $row['item_id'], 'type_' => 1, 'parent_id' => NoteText::id('f'), 'updated_time' => 1, 'title' => $row['title'], 'body' => $row['body']]);
 
 		$config = $this->createMock(IUserConfig::class);
 		$config->method('getValueString')->willReturn(NoteText::id('c'));

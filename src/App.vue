@@ -24,6 +24,7 @@
 					@rename="renameFolder"
 					@create="askName = { kind: 'folder', parentId: $event }"
 					@move="openMoveDialog({ kind: 'folder', id: $event })"
+					@export="exportFolder"
 					@trash="trashFolder" />
 				<NcAppNavigationNewItem v-if="state.configured"
 					:name="t('New notebook')"
@@ -191,6 +192,7 @@
 				@deleted="onDeletedElsewhere"
 				@update="updateNote"
 				@duplicate="duplicateNote"
+				@export="exportNotes([note.id])"
 				@move="openMoveDialog({ kind: 'note' })"
 				@trash="trashNote"
 				@restore="restoreNote"
@@ -206,6 +208,8 @@
 			:save-open-note="saveEditor"
 			:reminders="settings.reminders"
 			@update:reminders="saveSettings({ reminders: $event })"
+			@import="showConnection = false; importing = true"
+			@export="showConnection = false; exportAll()"
 			@changed="onConnectionChanged" />
 
 		<NcDialog v-if="showMove"
@@ -219,6 +223,12 @@
 				:clearable="false"
 				label="label" />
 		</NcDialog>
+
+		<ExportDialog v-if="exporting" :subject="exporting" @close="exporting = null" />
+		<ImportDialog v-if="importing"
+			:notebooks="folderOptions"
+			@done="onImported"
+			@close="importing = false" />
 
 		<PromptDialog v-if="askName?.kind === 'folder'"
 			:name="t('New sub-notebook')"
@@ -256,7 +266,9 @@ import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
+import ExportDialog from './components/ExportDialog.vue'
 import FolderItem from './components/FolderItem.vue'
+import ImportDialog from './components/ImportDialog.vue'
 import NoteList from './components/NoteList.vue'
 import NoteView from './components/NoteView.vue'
 import PromptDialog from './components/PromptDialog.vue'
@@ -306,7 +318,7 @@ function buildHash(selection, noteId) {
 export default {
 	name: 'App',
 	components: {
-		FolderItem, NcActionButton, NcAppContent, NcAppNavigation, NcAppNavigationCaption, NcAppNavigationItem,
+		ExportDialog, FolderItem, ImportDialog, NcActionButton, NcAppContent, NcAppNavigation, NcAppNavigationCaption, NcAppNavigationItem,
 		NcAppNavigationNewItem, NcAppNavigationSpacer, NcButton, NcContent, NcCounterBubble, NcDialog, NcEmptyContent,
 		NcIconSvgWrapper, NcLoadingIcon, NcSelect, NoteList, NoteView, PromptDialog, SettingsDialog, UnlockView,
 	},
@@ -357,6 +369,9 @@ export default {
 			moveSubject: { kind: 'note' },
 			/** Open name dialog: { kind: 'folder', parentId } or { kind: 'tag', ids }. */
 			askName: null,
+			/** What the export dialog is open for, see ExportDialog. */
+			exporting: null,
+			importing: false,
 			/** Shown in the note list while several notes are changed. */
 			progress: '',
 			/** Result of a change of several notes, shown in the note list. */
@@ -911,6 +926,7 @@ export default {
 					this.askName = { kind: 'tag', ids }
 					return null
 				case 'removeTag': return this.changeNotes('removeTag', ids, this.selection.id)
+				case 'export': return this.exportNotes(ids)
 				case 'complete': return this.changeNotes('complete', ids, '1')
 				case 'reopen': return this.changeNotes('complete', ids, '0')
 				case 'delete':
@@ -996,6 +1012,27 @@ export default {
 			const result = await this.write(() => api.deleteTag(tag.id), t('The tag was deleted.'))
 			if (result && this.selection.kind === 'tag' && this.selection.id === tag.id) this.select({ kind: 'all', id: '' })
 			await this.reloadOpenNote([this.selectedNoteId])
+		},
+		exportAll() {
+			this.exporting = { text: t('All notebooks and notes'), file: 'Joplin', what: {} }
+		},
+		exportFolder(id) {
+			const title = this.folders.find((folder) => folder.id === id)?.title ?? ''
+			this.exporting = { text: t('The notebook "{title}" with everything in it', { title }), file: title, what: { folder: id } }
+		},
+		async exportNotes(ids) {
+			// What is being typed belongs into the file.
+			if (!(await this.closeEditor())) return
+			const title = this.notes.find((note) => note.id === ids[0])?.title || this.note?.title || ''
+			this.exporting = ids.length === 1
+				? { text: t('The note "{title}"', { title }), file: title, what: { notes: ids } }
+				: { text: n('{n} note', '{n} notes', ids.length), file: 'Joplin', what: { notes: ids } }
+		},
+		/** Shows what was imported; the dialog with the result stays open. */
+		async onImported(folderId) {
+			await this.loadFolders()
+			if (folderId) this.select({ kind: 'folder', id: folderId })
+			await this.reloadAfterWrite()
 		},
 		async createFolder(title, parentId = '') {
 			this.creatingFolder = true

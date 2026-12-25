@@ -625,6 +625,8 @@ class ItemRepositoryTest extends TestCase {
 		$this->note(7, 'Pending 2', '', [], self::USER, ItemRepository::PENDING);
 		$this->note(8, 'Pending of Bob', '', [], self::OTHER, ItemRepository::PENDING);
 		$this->assertSame(2, $this->repo->countPending(self::USER));
+		$this->assertSame(2, $this->repo->countPending(self::USER, [ItemParser::TYPE_FOLDER, ItemParser::TYPE_NOTE]));
+		$this->assertSame(0, $this->repo->countPending(self::USER, [ItemParser::TYPE_FOLDER]));
 		$this->assertSame([self::id(6)], array_column($this->repo->pending(self::USER, 1), 'item_id'));
 		$this->assertSame([self::id(6), self::id(7)], array_column($this->repo->pending(self::USER, 10), 'item_id'), 'in the order received');
 		$this->repo->deletePlain(self::USER);

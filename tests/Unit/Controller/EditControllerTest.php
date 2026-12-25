@@ -383,4 +383,38 @@ class EditControllerTest extends ControllerTestCase {
 		$this->assertTrue($data['changedElsewhere']);
 		$this->assertSame('The note', $data['note']['title']);
 	}
+
+	public function testImportedNotesAreCreatedWithTheirIds(): void {
+		$other = str_repeat('9', 32);
+		$this->writer->method('forEachNote')->willReturnCallback(function (string $uid, array $ids, callable $change) {
+			array_map($change, $ids);
+			return ['done' => $ids, 'failed' => []];
+		});
+		$created = [];
+		$this->writer->method('createNote')->willReturnCallback(function (string $uid, array $values) use (&$created, $other) {
+			$created[] = $values;
+			if ($values['id'] === $other) {
+				throw new WriteException('There is already a note with this id.', Http::STATUS_CONFLICT);
+			}
+			return ['id' => $values['id'], 'conflictId' => ''];
+		});
+		$response = $this->controller()->importNotes([
+			['id' => self::NOTE, 'parentId' => self::FOLDER, 'title' => 'A', 'body' => 'B', 'isTodo' => true, 'todoDue' => 5, 'tags' => ['x', 7], 'properties' => ['author' => 'Eve', 'bad' => []]],
+			['id' => $other, 'parentId' => self::FOLDER, 'title' => ['no text']],
+			['title' => 'without an id'],
+			'no note',
+		]);
+		$this->assertSame(['done' => [self::NOTE, $other], 'failed' => []], $response->getData(), 'one that was created by an earlier attempt is no error');
+		$this->assertSame([
+			['id' => self::NOTE, 'parentId' => self::FOLDER, 'title' => 'A', 'body' => 'B', 'isTodo' => true, 'todoDue' => 5, 'tags' => ['x'], 'properties' => ['author' => 'Eve']],
+			['id' => $other, 'parentId' => self::FOLDER, 'title' => '', 'body' => '', 'isTodo' => false, 'todoDue' => 0, 'tags' => [], 'properties' => []],
+		], $created);
+	}
+
+	public function testOtherErrorsOfAnImportedNoteAreReported(): void {
+		$this->writer->method('forEachNote')->willReturnCallback(fn (string $uid, array $ids, callable $change) => $change($ids[0]));
+		$this->writer->method('createNote')->willThrowException(new WriteException('Notebook not found.', 404));
+		$this->assertSame(404, $this->controller()->importNotes([['id' => self::NOTE]])->getStatus());
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $this->controller()->importNotes(array_fill(0, 101, ['id' => self::NOTE]))->getStatus());
+	}
 }

@@ -54,17 +54,20 @@ class WriteService {
 	/**
 	 * Creates a note.
 	 * @param array{title?: string, body?: string, parentId: string, isTodo?: bool, todoDue?: int,
-	 *              tags?: list<string>, properties?: array<string, scalar>} $values see EditController::createNote()
+	 *              tags?: list<string>, properties?: array<string, scalar>, id?: string} $values see
+	 *              EditController::createNote(); id: of the new note, so that others can link to it before it exists
 	 */
 	public function createNote(string $userId, array $values): array {
 		$parentId = (string)($values['parentId'] ?? '');
 		$this->requireFolder($userId, $parentId);
+		$id = $values['id'] ?? $this->newId();
+		$this->requireId($id);
 		$now = $this->now();
 		$properties = $values['properties'] ?? [];
 		$time = fn (string $name) => (int)($properties[$name] ?? 0) ?: $now;
 		$place = fn (string $name, int $digits) => number_format((float)($properties[$name] ?? 0), $digits, '.', '');
 		$item = $this->serializer->newItem(ItemParser::TYPE_NOTE, [
-			'id' => $this->newId(),
+			'id' => $id,
 			'title' => $this->cleanTitle((string)($values['title'] ?? '')),
 			'body' => (string)($values['body'] ?? ''),
 			'parent_id' => $parentId,
@@ -84,6 +87,10 @@ class WriteService {
 			'markup_language' => (int)($properties['markupLanguage'] ?? 1) === 2 ? 2 : 1,
 		]);
 		$this->withLock($userId, function (SyncTarget $c) use ($userId, $item, $values) {
+			if (isset($values['id']) && ($this->items->find($userId, $item['id']) !== null
+				|| $this->clients->withRetry($userId, $c, fn (SyncTarget $cl) => $cl->getItemContent($item['id'] . '.md')) !== null)) {
+				throw new WriteException('There is already a note with this id.', 409);
+			}
 			$this->upload($userId, $c, $item);
 			foreach (array_unique(array_filter(array_map('trim', $values['tags'] ?? []))) as $tag) {
 				$this->addTag($userId, $item['id'], $tag);
@@ -120,7 +127,7 @@ class WriteService {
 					throw new WriteException('This note was deleted in another Joplin app.', 404);
 				}
 				// A sync may have removed the cached note already: the text the user sent is then all there is.
-				$mine = $this->applyChanges($local !== null ? $this->localItem($local) : $this->emptyNote($noteId), $changes);
+				$mine = $this->applyChanges($local !== null ? $this->items->item($local) : $this->emptyNote($noteId), $changes);
 				$conflictId = $this->uploadConflictCopy($userId, $c, $mine);
 				$this->items->delete($userId, $noteId);
 				return ['id' => '', 'conflictId' => $conflictId];
@@ -271,8 +278,8 @@ class WriteService {
 		});
 	}
 
-	/** Creates a notebook (optionally inside another one). */
-	public function createFolder(string $userId, string $title, string $parentId = ''): array {
+	/** Creates a notebook (optionally inside another one). $icon: as Joplin stores it (JSON), e.g. of an imported one. */
+	public function createFolder(string $userId, string $title, string $parentId = '', string $icon = ''): array {
 		if ($parentId !== '') {
 			$this->requireFolder($userId, $parentId);
 		}
@@ -285,6 +292,7 @@ class WriteService {
 			'id' => $this->newId(),
 			'title' => $title,
 			'parent_id' => $parentId,
+			'icon' => is_array(json_decode($icon, true)) ? $icon : '',
 			'created_time' => $now,
 			'updated_time' => $now,
 			'user_created_time' => $now,
@@ -934,15 +942,6 @@ class WriteService {
 
 	private function changesText(array $changes): bool {
 		return array_key_exists('title', $changes) || array_key_exists('body', $changes);
-	}
-
-	/** The locally cached version of an item in parsed form (used when the remote one is gone). */
-	private function localItem(array $row): array {
-		$item = $this->items->meta($row);
-		$item['title'] = $this->items->field($row, 'title');
-		$item['body'] = $this->items->field($row, 'body');
-		$item['type_'] = (int)$row['item_type'];
-		return $item;
 	}
 
 	/** A note of which only the id is known (its cached copy is gone). */

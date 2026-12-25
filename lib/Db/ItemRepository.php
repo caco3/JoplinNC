@@ -84,6 +84,15 @@ class ItemRepository {
 		return is_array($meta) ? $meta : [];
 	}
 
+	/** The stored version of an item in parsed form, as from ItemParser. $row: a complete one. */
+	public function item(array $row): array {
+		$item = $this->meta($row);
+		$item['title'] = $this->field($row, 'title');
+		$item['body'] = $this->field($row, 'body');
+		$item['type_'] = (int)$row['item_type'];
+		return $item;
+	}
+
 	/**
 	 * Inserts or replaces one parsed Joplin item.
 	 * $e2ee: PLAIN; PENDING for an encrypted item as received (kept until it can be decrypted);
@@ -757,6 +766,29 @@ class ItemRepository {
 		return $ids === [] ? '' : ' ' . implode(' ', $ids) . ' ';
 	}
 
+	/**
+	 * Every note outside the trash and the conflicts, by id.
+	 * @return array<string, array{parentId: string, title: string, html: bool}>
+	 */
+	public function noteTitles(string $userId): array {
+		$notes = [];
+		foreach ($this->select($userId, ItemParser::TYPE_NOTE, ['item_id', 'parent_id', 'title', 'markup_language', 'is_conflict']) as $row) {
+			if ((int)$row['is_conflict'] === 0) {
+				$notes[(string)$row['item_id']] = ['parentId' => (string)$row['parent_id'], 'title' => $this->field($row, 'title'), 'html' => (int)$row['markup_language'] === 2];
+			}
+		}
+		return $notes;
+	}
+
+	/** Which note has which tag. @return list<array{id: string, noteId: string, tagId: string}> */
+	public function tagLinks(string $userId): array {
+		$links = [];
+		foreach ($this->select($userId, ItemParser::TYPE_NOTE_TAG, ['item_id', 'note_id', 'tag_id']) as $row) {
+			$links[] = ['id' => (string)$row['item_id'], 'noteId' => (string)$row['note_id'], 'tagId' => (string)$row['tag_id']];
+		}
+		return $links;
+	}
+
 	/** All tags, used or not (for suggestions). */
 	public function allTags(string $userId): array {
 		$tags = [];
@@ -941,11 +973,15 @@ class ItemRepository {
 		return $qb->executeQuery()->fetchAll();
 	}
 
-	public function countPending(string $userId): int {
+	/** Items that are not decrypted yet. @param list<int> $types only of these types; empty: all */
+	public function countPending(string $userId, array $types = []): int {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select($qb->func()->count('*'))->from(self::TABLE)
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
 			->andWhere($qb->expr()->eq('e2ee', $qb->createNamedParameter(self::PENDING, IQueryBuilder::PARAM_INT)));
+		if ($types !== []) {
+			$qb->andWhere($qb->expr()->in('item_type', $qb->createNamedParameter($types, IQueryBuilder::PARAM_INT_ARRAY)));
+		}
 		return (int)$qb->executeQuery()->fetchOne();
 	}
 

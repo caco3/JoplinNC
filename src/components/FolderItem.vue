@@ -26,6 +26,12 @@
 				</template>
 				{{ t('Move notebook') }}
 			</NcActionButton>
+			<NcActionButton :close-after-click="true" @click="$emit('export', folder.id)">
+				<template #icon>
+					<NcIconSvgWrapper :path="mdiExportVariant" />
+				</template>
+				{{ t('Export') }}
+			</NcActionButton>
 			<NcActionButton :close-after-click="true" @click="$emit('trash', folder.id)">
 				<template #icon>
 					<NcIconSvgWrapper :path="mdiDeleteOutline" />
@@ -47,13 +53,14 @@
 				@rename="(id, name) => $emit('rename', id, name)"
 				@create="$emit('create', $event)"
 				@move="$emit('move', $event)"
+				@export="$emit('export', $event)"
 				@trash="$emit('trash', $event)" />
 		</template>
 	</NcAppNavigationItem>
 </template>
 
 <script>
-import { mdiDeleteOutline, mdiFolderMoveOutline, mdiFolderOutline, mdiFolderPlusOutline } from '@mdi/js'
+import { mdiDeleteOutline, mdiExportVariant, mdiFolderMoveOutline, mdiFolderOutline, mdiFolderPlusOutline } from '@mdi/js'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
 import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
@@ -70,9 +77,9 @@ export default {
 		/** Ids of notebooks that must be expanded (ancestors of the selection). */
 		expand: { type: Set, default: () => new Set() },
 	},
-	emits: ['select', 'rename', 'create', 'move', 'trash'],
+	emits: ['select', 'rename', 'create', 'move', 'export', 'trash'],
 	data() {
-		return { open: this.expand.has(this.folder.id), mdiDeleteOutline, mdiFolderMoveOutline, mdiFolderOutline, mdiFolderPlusOutline }
+		return { open: this.expand.has(this.folder.id), mdiDeleteOutline, mdiExportVariant, mdiFolderMoveOutline, mdiFolderOutline, mdiFolderPlusOutline }
 	},
 	computed: {
 		children() {
