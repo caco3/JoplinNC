@@ -407,6 +407,8 @@ export default {
 	beforeUnmount() {
 		window.removeEventListener('focus', this.onFocus)
 		window.removeEventListener('popstate', this.onPopState)
+		clearTimeout(this.queryTimer)
+		clearTimeout(this.listTimer)
 	},
 	methods: {
 		t,
