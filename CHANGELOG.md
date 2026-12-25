@@ -4,6 +4,9 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+- End-to-end encryption with a Joplin Server: a note in an encrypted shared notebook is saved with the key of the share, so the others can still read it. Published notes, and notes in notebooks shared without encryption, are shown but not changed, and a notebook with such notes cannot be moved to the trash here: saving them here encrypted them with your own key and broke them for everyone else.
+
 ### Changed
 - The Integration workflow cancels the run of an older commit when a newer one is pushed to the same branch, and does not run for commits that only change Markdown files or `docs/`.
 

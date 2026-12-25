@@ -48,7 +48,7 @@
 						{{ t('Edit') }}
 					</NcButton>
 					<NcActions :disabled="busy" :aria-label="t('Note actions')">
-						<template v-if="!note.deletedTime">
+						<template v-if="!note.deletedTime && !sharedInClear">
 							<NcActionButton :close-after-click="true" @click="$emit('update', { isTodo: !note.isTodo })">
 								<template #icon>
 									<NcIconSvgWrapper :path="note.isTodo ? mdiNoteTextOutline : mdiCheckboxMarkedOutline" />
@@ -84,7 +84,7 @@
 								{{ t('Move to trash') }}
 							</NcActionButton>
 						</template>
-						<template v-else>
+						<template v-else-if="note.deletedTime">
 							<NcActionButton :close-after-click="true" @click="$emit('restore')">
 								<template #icon>
 									<NcIconSvgWrapper :path="mdiDeleteRestore" />
@@ -194,6 +194,9 @@
 						{{ t('Open original note') }}
 					</NcButton>
 				</NcNoteCard>
+				<NcNoteCard v-if="sharedInClear"
+					type="info"
+					:text="t('This note is published or shared without encryption. Change it in a Joplin app, so that others can still read it.')" />
 				<NcNoteCard v-if="message" :type="message.type" :text="message.text" />
 				<div v-if="attachments.length" class="note-view__attachments">
 					<button type="button"
@@ -310,6 +313,8 @@ export default {
 		/** Search words to highlight in the note. */
 		highlight: { type: String, default: '' },
 		editing: { type: Boolean, default: false },
+		/** End-to-end encryption is used. */
+		encrypted: { type: Boolean, default: false },
 		/** A change is being written to Joplin Server. */
 		busy: { type: Boolean, default: false },
 		/** Result of the last change: { type: 'error' | 'warning' | 'success', text } */
@@ -346,7 +351,11 @@ export default {
 	computed: {
 		/** Notes in the trash and conflict copies are not edited here. */
 		readonly() {
-			return !!this.note?.deletedTime || !!this.note?.isConflict
+			return !!this.note?.deletedTime || !!this.note?.isConflict || this.sharedInClear
+		},
+		/** With end-to-end encryption, the server refuses to change notes others read without a key. */
+		sharedInClear() {
+			return this.encrypted && !!this.note?.isSharedInClear
 		},
 		tagSuggestions() {
 			const used = new Set((this.note?.tags || []).map((tag) => tag.id))
