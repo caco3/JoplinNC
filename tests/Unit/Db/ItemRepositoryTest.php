@@ -156,6 +156,11 @@ class ItemRepositoryTest extends TestCase {
 		$this->assertSame('Bob', $this->repo->find(self::OTHER, self::id(5))['title']);
 	}
 
+	public function testNotesOthersReadInClearAreMarked(): void {
+		$marked = fn (array $props) => $this->repo->note(self::USER, $this->note(5, 'n', 'x', $props))['isSharedInClear'];
+		$this->assertSame([true, true, false], [$marked(['is_shared' => 1]), $marked(['share_id' => 's']), $marked(['is_shared' => 0, 'share_id' => ''])]);
+	}
+
 	public function testARevisionRemembersItsNote(): void {
 		$this->repo->upsert(self::USER, ['id' => self::id(9), 'type_' => ItemParser::TYPE_REVISION, 'item_id' => self::id(5), 'title_diff' => '[]', 'created_time' => 1, 'updated_time' => 1]);
 		$this->assertSame(self::id(5), $this->repo->find(self::USER, self::id(9))['note_id']);
@@ -258,9 +263,9 @@ class ItemRepositoryTest extends TestCase {
 		$children = $this->repo->children(self::USER, $work);
 		usort($children, fn ($a, $b) => strcmp($a['id'], $b['id']));
 		$this->assertSame([
-			['id' => $sub, 'type' => ItemParser::TYPE_FOLDER, 'deletedTime' => 0],
-			['id' => $note, 'type' => ItemParser::TYPE_NOTE, 'deletedTime' => 0],
-			['id' => $trashed, 'type' => ItemParser::TYPE_NOTE, 'deletedTime' => 9],
+			['id' => $sub, 'type' => ItemParser::TYPE_FOLDER, 'deletedTime' => 0, 'sharedInClear' => false],
+			['id' => $note, 'type' => ItemParser::TYPE_NOTE, 'deletedTime' => 0, 'sharedInClear' => false],
+			['id' => $trashed, 'type' => ItemParser::TYPE_NOTE, 'deletedTime' => 9, 'sharedInClear' => false],
 		], $children);
 		$this->assertSame(['Another gone', 'Gone'], array_column($this->repo->trashedFolders(self::USER), 'title'));
 		$this->assertSame(7, $this->repo->trashedFolders(self::USER)[1]['deletedTime']);

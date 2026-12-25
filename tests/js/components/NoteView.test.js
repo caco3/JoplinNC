@@ -87,6 +87,23 @@ describe('NoteView', () => {
 			;[loading, failed, none].forEach((w) => w.unmount())
 		})
 
+		it('does not change notes shared in clear while encryption is used', async () => {
+			const note = { ...baseNote, isSharedInClear: true }
+			const { wrapper } = await show(note, { encrypted: true })
+			expect(wrapper.text()).toContain('published or shared without encryption')
+			expect(wrapper.text()).not.toContain('Edit')
+			expect(wrapper.text()).not.toContain('Add tag')
+			// The menu offers neither changes nor what is meant for notes in the trash.
+			await wrapper.find('button[aria-label="Note actions"]').trigger('click')
+			await vi.waitFor(() => expect(document.body.textContent).toContain('Note history'))
+			for (const label of ['Move to', 'Convert to', 'Restore', 'Delete permanently']) {
+				expect(document.body.textContent).not.toContain(label)
+			}
+			const plain = await show(note)
+			expect(plain.wrapper.text()).toContain('Edit')
+			expect(plain.wrapper.text()).not.toContain('published or shared')
+		})
+
 		it('shows the editor while editing and renders nothing itself', async () => {
 			const { wrapper } = await show(baseNote, { editing: true })
 			expect(wrapper.find('.editor-stub').exists()).toBe(true)

@@ -233,14 +233,19 @@ class E2eeService {
 		return $this->items->countPending($userId);
 	}
 
-	/** Encrypts an item's serialized text with the active master key. */
-	public function encryptString(string $userId, string $plainText): string {
-		[$id, $key] = $this->activeKey($userId);
+	/** Master key id an item received from the sync target is encrypted with. */
+	public function masterKeyIdOf(array $outer): string {
+		return $this->crypto->masterKeyId((string)$outer['encryption_cipher_text']);
+	}
+
+	/** Encrypts an item's serialized text with the active master key, or with another unlocked one. */
+	public function encryptString(string $userId, string $plainText, string $masterKeyId = ''): string {
+		[$id, $key] = $this->key($userId, $masterKeyId);
 		return $this->crypto->encryptString($plainText, $id, $key);
 	}
 
 	public function encryptFile(string $userId, string $content): string {
-		[$id, $key] = $this->activeKey($userId);
+		[$id, $key] = $this->key($userId);
 		return $this->crypto->encryptFile($content, $id, $key);
 	}
 
@@ -248,9 +253,12 @@ class E2eeService {
 		return $this->crypto->decryptFile($content, $this->keyLookup($userId));
 	}
 
-	/** @return array{0: string, 1: string} */
-	private function activeKey(string $userId): array {
-		$id = $this->session->activeKeyId($userId);
+	/**
+	 * @param string $id '' for the active master key
+	 * @return array{0: string, 1: string}
+	 */
+	private function key(string $userId, string $id = ''): array {
+		$id = $id !== '' ? $id : $this->session->activeKeyId($userId);
 		$key = $this->session->masterKeys($userId)[$id] ?? null;
 		if ($key === null) {
 			throw new JoplinCryptoException('The notes are locked.', 'locked');

@@ -174,6 +174,16 @@ class ItemRepository {
 		}
 	}
 
+	/** Published on the web, or in a shared notebook (Joplin Server). */
+	public static function isShared(array $item): bool {
+		return (int)($item['is_shared'] ?? 0) !== 0 || (string)($item['share_id'] ?? '') !== '';
+	}
+
+	/** Shared, and readable by the others without a key (a database row; encrypted items are stored sealed). */
+	public function isSharedInClear(array $row): bool {
+		return (int)$row['e2ee'] === self::PLAIN && self::isShared($this->meta($row));
+	}
+
 	/** Joplin's updated_time of an item, or null if it is not stored. */
 	public function updatedTime(string $userId, string $itemId): ?int {
 		$qb = $this->db->getQueryBuilder();
@@ -502,6 +512,8 @@ class ItemRepository {
 			'author' => $this->dec((string)($meta['author'] ?? '')),
 			'sourceUrl' => (string)($meta['source_url'] ?? ''),
 			'conflictOriginalId' => (string)($meta['conflict_original_id'] ?? ''),
+			// Readable by others on the sync target; with end-to-end encryption such notes are not changed here.
+			'isSharedInClear' => $this->isSharedInClear($row),
 			'latitude' => (float)($meta['latitude'] ?? 0),
 			'longitude' => (float)($meta['longitude'] ?? 0),
 			'tags' => $this->tagsForNote($userId, $noteId),
@@ -638,18 +650,19 @@ class ItemRepository {
 
 	/**
 	 * Notes and notebooks directly inside a notebook, trashed or not.
-	 * @return list<array{id: string, type: int, deletedTime: int}>
+	 * @return list<array{id: string, type: int, deletedTime: int, sharedInClear: bool}>
 	 */
 	public function children(string $userId, string $folderId): array {
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('item_id', 'item_type', 'deleted_time')->from(self::TABLE)
+		$qb->select('item_id', 'item_type', 'deleted_time', 'e2ee', 'meta')->from(self::TABLE)
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
 			->andWhere($qb->expr()->in('item_type', $qb->createNamedParameter([ItemParser::TYPE_NOTE, ItemParser::TYPE_FOLDER], IQueryBuilder::PARAM_INT_ARRAY)))
 			->andWhere($qb->expr()->eq('parent_id', $qb->createNamedParameter($folderId)));
 		$out = [];
 		$r = $qb->executeQuery();
 		while ($row = $r->fetch()) {
-			$out[] = ['id' => (string)$row['item_id'], 'type' => (int)$row['item_type'], 'deletedTime' => (int)$row['deleted_time']];
+			$out[] = ['id' => (string)$row['item_id'], 'type' => (int)$row['item_type'], 'deletedTime' => (int)$row['deleted_time'],
+				'sharedInClear' => $this->isSharedInClear($row)];
 		}
 		$r->closeCursor();
 		return $out;
