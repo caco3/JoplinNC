@@ -118,7 +118,8 @@ class ItemParser {
 			$ts = strtotime($value);
 			return $ts === false ? 0 : $ts * 1000;
 		}
-		return (int)$dt->format('Uv');
+		// Not format('Uv'): before 1970 the milliseconds count up from a negative second.
+		return $dt->getTimestamp() * 1000 + (int)$dt->format('v');
 	}
 
 	private function unescape(string $key, string $value): string {

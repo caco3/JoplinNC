@@ -83,4 +83,26 @@ class ItemSerializerTest extends TestCase {
 		]);
 		$this->assertStringStartsWith('id: ' . str_repeat('e', 32) . "\n", $this->serializer->serialize($link));
 	}
+
+	/** Values as JavaScript's Date gives them; -1 is the last millisecond of 1969. */
+	public static function times(): array {
+		return [
+			['1965-03-04T05:06:07.250Z', -152391232750],
+			['1969-12-31T23:59:59.999Z', -1],
+			['1969-12-31T23:59:59.000Z', -1000],
+			['1970-01-01T00:00:00.001Z', 1],
+			['2026-12-22T10:11:12.345Z', 1797934272345],
+		];
+	}
+
+	#[DataProvider('times')]
+	public function testTimesBeforeAndAfter1970AreExact(string $text, int $ms): void {
+		$this->assertSame($ms, $this->parser->parseTime($text));
+		$raw = "Old
+
+id: " . str_repeat('a', 32) . "
+user_created_time: $text
+type_: 1";
+		$this->assertSame($raw, $this->serializer->serialize($this->parser->parse($raw)));
+	}
 }
