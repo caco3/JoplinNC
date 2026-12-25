@@ -19,7 +19,9 @@ use OCA\JoplinNC\Service\SyncTarget;
 use OCA\JoplinNC\Service\TargetState;
 use OCA\JoplinNC\Service\WebDavClient;
 use OCP\Config\IUserConfig;
+use OCP\DB\Exception as DbException;
 use OCP\Lock\ILockingProvider;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 
@@ -39,6 +41,11 @@ class SyncServiceTest extends TestCase {
 	/** @var array<string, string> remote items: id => content */
 	private array $remote = [];
 
+	/** @var array<string, DbException> items the database refuses: id => its error */
+	private array $refuse = [];
+	/** @var list<string> items that cannot be read because the connection fails */
+	private array $unreachable = [];
+
 	private ClientFactory $clients;
 	private SyncTarget $client;
 
@@ -53,6 +60,9 @@ class SyncServiceTest extends TestCase {
 	private function service(): SyncService {
 		$items = $this->createMock(ItemRepository::class);
 		$items->method('upsert')->willReturnCallback(function (string $u, array $item) {
+			if (isset($this->refuse[$item['id']])) {
+				throw $this->refuse[$item['id']];
+			}
 			$this->local[$item['id']] = $item;
 		});
 		$items->method('updatedTime')->willReturnCallback(fn (string $u, string $id) => isset($this->local[$id]) ? (int)$this->local[$id]['updated_time'] : null);
@@ -121,7 +131,12 @@ class SyncServiceTest extends TestCase {
 	 */
 	private function joplinServer(int $pageSize = 100, array $changes = [], bool $resync = false): void {
 		$client = $this->createMock(JoplinServerClient::class);
-		$client->method('getItemContent')->willReturnCallback(fn (string $name) => $this->remote[substr($name, 0, 32)] ?? null);
+		$client->method('getItemContent')->willReturnCallback(function (string $name) {
+			if (in_array(substr($name, 0, 32), $this->unreachable, true)) {
+				throw new JoplinServerException('offline');
+			}
+			return $this->remote[substr($name, 0, 32)] ?? null;
+		});
 		$client->method('delta')->willReturnCallback(function (?string $cursor) use ($pageSize, $changes, $resync) {
 			if ($cursor !== null && $resync) {
 				throw new JoplinServerException('resync', 400, 'resyncRequired');
@@ -150,6 +165,7 @@ class SyncServiceTest extends TestCase {
 			}
 			return $out;
 		});
+		$client->method('getItemContent')->willReturnCallback(fn (string $name) => $this->remote[substr($name, 0, 32)] ?? null);
 		$client->method('getMany')->willReturnCallback(function (array $names) {
 			$out = [];
 			foreach ($names as $name) {
@@ -291,5 +307,101 @@ class SyncServiceTest extends TestCase {
 
 		$this->assertArrayNotHasKey('sweep_since', $this->config);
 		$this->assertSame([], $this->state);
+	}
+
+	private function dbError(int $reason): DbException {
+		return new class($reason) extends DbException {
+			public function __construct(private int $why) {
+				parent::__construct('refused');
+			}
+			public function getReason(): int {
+				return $this->why;
+			}
+		};
+	}
+
+	public static function targets(): array {
+		return ['Joplin Server' => ['joplinServer'], 'WebDAV' => ['webDav']];
+	}
+
+	#[DataProvider('targets')]
+	public function testAnItemTheDatabaseRefusesDoesNotStopTheOthers(string $target): void {
+		$this->oldNote('a', 'refused');
+		$this->oldNote('b', 'fine');
+		$this->$target();
+		$this->refuse[self::id('a')] = $this->dbError(DbException::REASON_DRIVER);
+
+		$service = $this->service();
+		$result = $service->sync(self::USER);
+		$this->assertTrue($result['done']);
+		$this->assertSame([self::id('b')], array_keys($this->local));
+		$this->assertStringContainsString('could not be stored', $result['error']);
+		$this->assertSame($result['error'], $service->state(self::USER)['error']);
+
+		// Still refused in the next sync: still said so.
+		$this->assertStringContainsString('could not be stored', $service->sync(self::USER)['error']);
+
+		// Stored once the database takes it, although it did not change on the target.
+		$this->refuse = [];
+		$result = $service->sync(self::USER);
+		$this->assertSame(['', 1], [$result['error'], $result['changed']]);
+		$this->assertEqualsCanonicalizing([self::id('a'), self::id('b')], array_keys($this->local));
+		$this->assertSame('', $this->config['rejected_items']);
+	}
+
+	public function testARefusedItemThatIsGoneFromTheTargetIsForgotten(): void {
+		$this->oldNote('a', 'refused');
+		$this->joplinServer();
+		$this->refuse[self::id('a')] = $this->dbError(DbException::REASON_DRIVER);
+		$service = $this->service();
+		$service->sync(self::USER);
+		$this->remote = [];
+		$this->assertSame('', $service->sync(self::USER)['error']);
+	}
+
+	/** The cursor is past them already: an item missing on the list would never be read again. */
+	public function testRefusedItemsAreRememberedWhenTheConnectionFails(): void {
+		foreach (['a', 'b', 'c'] as $c) {
+			$this->oldNote($c, 'refused');
+			$this->refuse[self::id($c)] = $this->dbError(DbException::REASON_DRIVER);
+		}
+		$this->joplinServer();
+		$service = $this->service();
+		$service->sync(self::USER);
+		$this->unreachable = [self::id('b')];
+		$this->assertSame('offline', $service->sync(self::USER)['error']);
+
+		$this->unreachable = [];
+		$this->refuse = [];
+		$this->assertSame(['', 3], [($result = $service->sync(self::USER))['error'], $result['changed']]);
+		$this->assertCount(3, $this->local);
+	}
+
+	public function testATroubledDatabaseStopsTheSyncAndKeepsTheCursor(): void {
+		$this->oldNote('a', 'x');
+		$this->joplinServer();
+		$this->refuse[self::id('a')] = $this->dbError(DbException::REASON_CONNECTION_LOST);
+		$service = $this->service();
+		try {
+			$service->sync(self::USER);
+			$this->fail('expected the database error');
+		} catch (DbException) {
+			$this->assertSame('', $this->config['cursor'] ?? '');
+			$this->assertArrayNotHasKey('rejected_items', $this->config);
+		}
+		$this->refuse = [];
+		$service->sync(self::USER);
+		$this->assertArrayHasKey(self::id('a'), $this->local);
+	}
+
+	public function testManyRefusedItemsStopTheSync(): void {
+		for ($i = 0; $i < 25; $i++) {
+			$id = sprintf('%032x', $i + 1);
+			$this->remote[$id] = self::note($id, 'n', 1_700_000_000_000);
+			$this->refuse[$id] = $this->dbError(DbException::REASON_DRIVER);
+		}
+		$this->joplinServer();
+		$this->expectException(DbException::class);
+		$this->service()->sync(self::USER);
 	}
 }
