@@ -148,6 +148,7 @@ OC.L10N.register(
 		"Settings": "Einstellungen",
 		"Settings for all users of the Joplin app.": "Einstellungen für alle Benutzer der Joplin-App.",
 		"Show completed to-dos": "Erledigte Aufgaben anzeigen",
+		"Some notes could not be stored in the Nextcloud database and are missing here. The Nextcloud log has the details.": "Einige Notizen konnten nicht in der Nextcloud-Datenbank gespeichert werden und fehlen hier. Einzelheiten stehen im Nextcloud-Protokoll.",
 		"Sort by": "Sortieren nach",
 		"Sync": "Synchronisieren",
 		"Sync failed": "Synchronisation fehlgeschlagen",

@@ -9,6 +9,7 @@ namespace OCA\JoplinNC\Service;
 use OCA\JoplinNC\AppInfo\Application;
 use OCA\JoplinNC\Db\ItemRepository;
 use OCP\Config\IUserConfig;
+use OCP\DB\Exception as DbException;
 use OCP\Lock\ILockingProvider;
 use OCP\Lock\LockedException;
 use Psr\Log\LoggerInterface;
@@ -40,11 +41,20 @@ class SyncService {
 	 * background job can run for minutes) notices it before its next write and stops.
 	 */
 	public const EPOCH = 'sync_epoch';
+	/** Ids (JSON list) of items the database refused; tried again with every sync (see storeItem()). */
+	private const REJECTED = 'rejected_items';
+	/** Failures that say nothing about the item: the sync stops and is repeated. */
+	private const DB_TROUBLE = [DbException::REASON_CONNECTION_LOST, DbException::REASON_DEADLOCK, DbException::REASON_LOCK_WAIT_TIMEOUT,
+		DbException::REASON_DATABASE_OBJECT_NOT_FOUND, DbException::REASON_SERVER];
+	/** More refused items than this in one sync: the database has a problem, not the items. */
+	private const MAX_REJECTED = 20;
 	/** Start (ms) of the full re-read of a Joplin Server in progress; empty when none. */
 	private const SWEEP_SINCE = 'sweep_since';
 
 	/** @var array<string, true> items to read again at the end of this sync (see applyItem()) */
 	private array $deferred = [];
+	/** @var array<string, true>|null items the database refused, null outside a sync */
+	private ?array $rejected = null;
 
 	public function __construct(
 		private ClientFactory $clients,
@@ -81,12 +91,14 @@ class SyncService {
 			$this->rescanIfOutdated($userId);
 			$this->e2ee->rememberInfo($userId, $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getInfo()));
 			$this->deferred = [];
+			$this->rejected = [];
+			$retried = $this->retryRejected($userId, $client, $generation);
 			if ($client instanceof FolderTarget) {
 				[$done, $changed] = $this->syncWebDav($userId, $client, $generation, $started, $maxSeconds);
 			} else {
 				[$done, $changed] = $this->syncJoplinServer($userId, $client, $generation, $started, $maxSeconds);
 			}
-			$changed += $this->rereadDeferred($userId, $client, $generation);
+			$changed += $retried + $this->rereadDeferred($userId, $client, $generation);
 			// Items received before the user unlocked (e.g. by the background job).
 			$this->ensureCurrent($userId, $generation);
 			$this->e2ee->processPending($userId, $maxSeconds);
@@ -96,8 +108,9 @@ class SyncService {
 			if ($done) {
 				$this->setState($userId, 'last_success', (string)time());
 			}
-			$this->setState($userId, 'last_error', '');
-			return ['done' => $done, 'changed' => $changed, 'error' => '', 'busy' => false];
+			$error = $this->rejected === [] ? '' : 'Some notes could not be stored in the Nextcloud database and are missing here. The Nextcloud log has the details.';
+			$this->setState($userId, 'last_error', $error);
+			return ['done' => $done, 'changed' => $changed, 'error' => $error, 'busy' => false];
 		} catch (JoplinServerException $e) {
 			$this->setState($userId, 'last_sync', (string)time());
 			$this->setState($userId, 'last_error', $e->getMessage());
@@ -109,6 +122,7 @@ class SyncService {
 			$this->reset($userId);
 			return ['done' => false, 'changed' => 0, 'error' => '', 'busy' => false];
 		} finally {
+			$this->rejected = null;
 			$this->locking->releaseLock($lock, ILockingProvider::LOCK_EXCLUSIVE);
 		}
 	}
@@ -252,7 +266,7 @@ class SyncService {
 		$this->items->deleteAll($userId);
 		$this->resourceCache->clearUser($userId);
 		$this->targetState->clear($userId);
-		foreach (['cursor', 'last_sync', 'last_success', 'last_error', 'scan_version', 'e2ee_info', 'e2ee_data_key_id', self::SWEEP_SINCE] as $key) {
+		foreach (['cursor', 'last_sync', 'last_success', 'last_error', 'scan_version', 'e2ee_info', 'e2ee_data_key_id', self::SWEEP_SINCE, self::REJECTED] as $key) {
 			$this->userConfig->deleteUserConfig($userId, Application::APP_ID, $key);
 		}
 	}
@@ -326,12 +340,56 @@ class SyncService {
 		if ($item['type_'] === ItemParser::TYPE_RESOURCE) {
 			$this->resourceCache->invalidate($userId, $id);
 		}
-		if (!empty($item['encryption_applied'])) {
-			$this->e2ee->store($userId, $item);
-			return true;
+		return $this->storeItem($userId, $item);
+	}
+
+	/**
+	 * Stores an item. When the database refuses this one (for example a character it cannot store), the sync
+	 * goes on with the others: before, it stopped at the same item every time, and nothing after it arrived.
+	 * The id is remembered before the cursor moves on, so the item is not forgotten either. When the database
+	 * itself has a problem, remembering the id fails as well, or too many items are refused: then the sync
+	 * stops, and the next one continues from the old cursor.
+	 */
+	private function storeItem(string $userId, array $item): bool {
+		$id = (string)$item['id'];
+		try {
+			if (!empty($item['encryption_applied'])) {
+				$this->e2ee->store($userId, $item);
+			} else {
+				$this->items->upsert($userId, $item);
+			}
+		} catch (DbException $e) {
+			if ($this->rejected === null || in_array($e->getReason(), self::DB_TROUBLE, true)
+				|| count($this->rejected) >= self::MAX_REJECTED) {
+				throw $e;
+			}
+			$this->logger->error('JoplinNC: the database refused item ' . $id . ' of ' . $userId . '; the sync continues without it', ['exception' => $e]);
+			$this->rejected[$id] = true;
+			$this->setState($userId, self::REJECTED, (string)json_encode(array_keys($this->rejected)));
+			return false;
 		}
-		$this->items->upsert($userId, $item);
 		return true;
+	}
+
+	/** Reads the items again that the database refused in an earlier sync. */
+	private function retryRejected(string $userId, SyncTarget $client, string $generation): int {
+		$ids = json_decode($this->getState($userId, self::REJECTED), true);
+		if (!is_array($ids) || $ids === []) {
+			return 0;
+		}
+		$changed = 0;
+		// All of them stay on the list until they are read: this may end early, e.g. without a connection.
+		$this->rejected = array_fill_keys($ids, true);
+		foreach ($ids as $id) {
+			$content = $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getItemContent($id . '.md'));
+			$this->ensureCurrent($userId, $generation);
+			unset($this->rejected[$id]);
+			if ($content !== null && $this->applyItem($userId, (string)$id, $content, true)) {
+				$changed++;
+			}
+		}
+		$this->setState($userId, self::REJECTED, $this->rejected === [] ? '' : (string)json_encode(array_keys($this->rejected ?? [])));
+		return $changed;
 	}
 
 	/**
