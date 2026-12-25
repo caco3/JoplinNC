@@ -8,9 +8,10 @@
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readArchive } from '../../src/archive.js'
 import { buildVersions, revisionFor } from '../../src/revisions.js'
 import { browserChecks } from './browser.mjs'
 
@@ -61,12 +62,16 @@ function compose(...args) {
 	return execFileSync('docker', ['compose', '-f', join(HERE, 'docker-compose.yml'), ...args], { encoding: 'utf8', maxBuffer: 64 << 20 })
 }
 const occ = (...args) => compose('exec', '-T', '-u', 'www-data', 'nextcloud', 'php', 'occ', ...args)
+/** Writes a file where the Joplin terminal app can read it. */
+function toCli(path, content) {
+	execFileSync('docker', ['compose', '-f', join(HERE, 'docker-compose.yml'), 'exec', '-T', 'cli', 'sh', '-c', `base64 -d > ${path}`], { input: content.toString('base64') })
+}
 /** Joplin terminal app with the profile of a target; returns its output. */
 function joplin(target, ...args) {
 	try {
 		return compose('exec', '-T', 'cli', 'joplin', '--profile', '/data/' + target, ...args)
 	} catch (e) {
-		return (e.stdout || '') + (e.stderr || '')
+		return (e.stdout || '') + (e.stderr || '') + ` (exit ${e.status ?? e.signal})`
 	}
 }
 
@@ -101,7 +106,7 @@ class Nextcloud {
 			headers['Content-Type'] = 'application/json'
 			payload = JSON.stringify(body)
 		}
-		const res = await fetchRetry(NC + '/index.php/apps/joplinnc' + path, { method, headers, body: payload, redirect: 'manual' })
+		const res = await fetchRetry(NC + (path.startsWith('/ocs/') ? '' : '/index.php/apps/joplinnc') + path, { method, headers, body: payload, redirect: 'manual' })
 		for (const c of res.headers.getSetCookie()) {
 			const [pair] = c.split(';')
 			const i = pair.indexOf('=')
@@ -119,6 +124,12 @@ class Nextcloud {
 		}
 		data.httpStatus = res.status
 		return data
+	}
+
+	/** JoplinNC's notifications as the browser and the Nextcloud apps get them, in this session. */
+	async notifications() {
+		const list = await this.get('/ocs/v2.php/apps/notifications/api/v2/notifications?format=json')
+		return (list.ocs?.data ?? []).filter((entry) => entry.app === 'joplinnc')
 	}
 
 	get = (path) => this.request('GET', path)
@@ -335,6 +346,23 @@ async function run(target) {
 	const backlinksAfter = (await nc.get('/api/notes/' + newId)).note?.backlinks || []
 	check('backlink gone when the link is removed', unlinked.note && !backlinksAfter.some((b) => b.id === linker.note?.id), JSON.stringify(backlinksAfter))
 
+	// A note with tags and the properties of an older note, in one request (duplicates, templates, imports)
+	const older1 = await nc.post('/api/notes', { parentId: top.id, title: 'With properties', body: 'x', isTodo: true, tags: ['from one', 'from two'],
+		properties: { createdTime: 1e12, updatedTime: 1.1e12, todoCompleted: 1.2e12, author: 'Eve', sourceUrl: 'https://example.com/a', latitude: 46.5 } })
+	check('note created with tags and properties', older1.note?.tags?.length === 2 && older1.note.createdTime === 1e12 && older1.note.updatedTime === 1.1e12 && older1.note.author === 'Eve', JSON.stringify(older1).slice(0, 200))
+
+	// Search filters of the Joplin apps, on the real database
+	const found = async (q) => (await nc.get('/api/notes?sort=title&q=' + encodeURIComponent(q))).notes?.map((note) => note.title) ?? []
+	const everything = await found('')
+	const todos = await found('type:todo')
+	check('search: to-dos and other notes', todos.length > 0 && todos.length + (await found('type:note')).length === everything.length, todos.join(', '))
+	const tagged = await found('tag:fromnc')
+	const untagged = await found('-tag:fromn*')
+	check('search: tag, and without the tag', tagged.length > 0 && tagged.length + untagged.length === everything.length && !untagged.includes(tagged[0]), JSON.stringify([tagged, untagged]).slice(0, 200))
+	check('search: title and phrase', JSON.stringify(await found('title:"markdown basics"')) === '["Markdown basics"]' && (await found('title:"basics markdown"')).length === 0)
+	check('search: dates', (await found('updated:day-1')).length > 0 && (await found('created:year+1')).length === 0)
+	check('search: words to mark', JSON.stringify((await nc.get('/api/notes?q=' + encodeURIComponent('title:markdown "a b" -no'))).words) === '["markdown","a b"]')
+
 	// Note list: limit with "truncated", excerpts instead of bodies, title order
 	const limited = await nc.get('/api/notes?limit=2&sort=title')
 	const allByTitle = (await nc.get('/api/notes?sort=title')).notes || []
@@ -360,6 +388,8 @@ async function run(target) {
 	check('Joplin: edited title and body', catMath.startsWith('Math and code (edited)') && catMath.includes('Edited by JoplinNC'), catMath.slice(0, 200))
 	check('Joplin: to-do completed', /todo_completed: [1-9]/.test(joplin(target, 'cat', '-v', milk.id)))
 	check('Joplin: note moved', joplin(target, 'cat', '-v', meeting.id).includes('parent_id: ' + nbId))
+	const withProperties = joplin(target, 'cat', '-v', older1.note?.id)
+	check('Joplin: properties of the created note', ['user_created_time: 2001-09-09T01:46:40.000Z', 'todo_completed: 1200000000000', 'source_url: https://example.com/a', 'latitude: 46.5'].every((line) => withProperties.includes(line)), withProperties)
 	check('Joplin: tag added', joplin(target, 'tag', 'list', 'fromnc').includes('Meeting notes'))
 	check('Joplin: note in trash', /deleted_time: [1-9]/.test(joplin(target, 'cat', '-v', done.id)))
 	check('Joplin: permanently deleted note is gone', !joplin(target, 'cat', trashed.id).includes('To be trashed'))
@@ -396,6 +426,19 @@ async function run(target) {
 	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
 	check('Joplin: conflict copy arrives as conflict', /is_conflict: 1/.test(joplin(target, 'cat', '-v', conflict.conflictId)))
 
+	// Changed in Joplin while edited in JoplinNC, by a browser that can merge: nothing is written, it gets the other version
+	const merging = (await nc.post('/api/notes', { parentId: top.id, title: 'Merged note', body: 'one\ntwo\nthree' })).note
+	await cliSync(target)
+	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
+	joplin(target, 'set', merging.id, 'body', 'one\ntwo\nTHREE')
+	await cliSync(target)
+	const elsewhere = await nc.put('/api/notes/' + merging.id, { baseUpdatedTime: merging.baseUpdatedTime, body: 'ONE\ntwo\nthree', merge: true })
+	check('merging: the other version is returned, nothing saved', elsewhere.changedElsewhere === true && !elsewhere.conflictId && elsewhere.note?.body === 'one\ntwo\nTHREE', JSON.stringify(elsewhere).slice(0, 200))
+	const mergedNote = await nc.put('/api/notes/' + merging.id, { baseUpdatedTime: elsewhere.note?.baseUpdatedTime, body: 'ONE\ntwo\nTHREE', merge: true })
+	await cliSync(target)
+	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
+	check('merging: Joplin gets both changes', !mergedNote.changedElsewhere && joplin(target, 'cat', merging.id).includes('ONE\ntwo\nTHREE'), joplin(target, 'cat', merging.id))
+
 	// A sync that sees an older version of a note just saved in JoplinNC: the sync target wins
 	const olderNote = (await nc.get('/api/notes/' + newId)).note
 	const older = await rawItem(cfg, newId)
@@ -418,6 +461,80 @@ async function run(target) {
 	await cliSync(target)
 	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
 	check('Joplin: notes of the large notebook in the trash', [bulk[0], bulk.at(-1)].every((id) => /deleted_time: [1-9]/.test(joplin(target, 'cat', '-v', id))))
+
+	// Organising: sub-notebooks, moving notebooks, tags, several notes at once, emptying the trash
+	const upper = await nc.post('/api/folders', { title: 'Upper notebook' })
+	const lower = await nc.post('/api/folders', { title: 'Lower notebook', parentId: upper.id })
+	const several = []
+	for (let i = 1; i <= 3; i++) several.push((await nc.post('/api/notes', { parentId: upper.id, title: 'Several ' + i, body: 'Several' })).note?.id)
+	const movedNotes = await nc.post('/api/notes/batch', { ids: several, action: 'move', value: lower.id })
+	const taggedNotes = await nc.post('/api/notes/batch', { ids: several, action: 'addTag', value: 'several' })
+	check('several notes moved and tagged at once', movedNotes.done?.length === 3 && taggedNotes.done?.length === 3, JSON.stringify([movedNotes, taggedNotes]).slice(0, 200))
+	const intoItself = await nc.post(`/api/folders/${upper.id}/move`, { parentId: lower.id })
+	const toTheTop = await nc.post(`/api/folders/${lower.id}/move`, { parentId: '' })
+	check('notebook moved to the top level, not into itself', intoItself.httpStatus === 400 && toTheTop.httpStatus === 200, `${intoItself.httpStatus} ${toTheTop.httpStatus}`)
+	const tagIdOf = async (title) => (await nc.get('/api/folders')).allTags?.find((tag) => tag.title === title)?.id
+	const renamedTag = await nc.put('/api/tags/' + await tagIdOf('several'), { title: 'many' })
+	const deletedTag = await nc.del('/api/tags/' + await tagIdOf('fromnc'))
+	check('tag renamed, another one deleted', renamedTag.httpStatus === 200 && deletedTag.httpStatus === 200 && !(await tagIdOf('fromnc')), `${renamedTag.httpStatus} ${deletedTag.httpStatus}`)
+	const emptied = await nc.post('/api/trash/empty')
+	check('trash emptied', emptied.deleted >= 26 && emptied.remaining === 0 && (await nc.notes('?view=trash')).length === 0, JSON.stringify(emptied))
+	await cliSync(target)
+	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
+	const manyNotes = joplin(target, 'tag', 'list', 'many')
+	check('Joplin: several notes moved and tagged', [1, 2, 3].every((i) => manyNotes.includes('Several ' + i)) && joplin(target, 'cat', '-v', several[0]).includes('parent_id: ' + lower.id), manyNotes)
+	check('Joplin: notebook at the top level', joplin(target, 'ls', '/').includes('Lower notebook'))
+	check('Joplin: deleted tag is gone, its note stays', !joplin(target, 'tag', 'list').includes('fromnc') && joplin(target, 'cat', meeting.id).includes('Meeting notes'))
+	check('Joplin: trash emptied', !joplin(target, 'cat', bulk[0]).includes('Bulk note'))
+
+	// Reminders: a notification for a to-do that becomes due, gone once the to-do is completed
+	const reminderJob = JSON.parse(occ('background-job:list', '--class', 'OCA\\JoplinNC\\BackgroundJob\\ReminderJob', '--output', 'json'))[0]?.id
+	const remind = () => occ('background-job:execute', '--force-execute', String(reminderJob))
+	const turnedOn = await nc.post('/api/settings', { settings: { reminders: true } })
+	remind()
+	const dueNote = (await nc.post('/api/notes', { parentId: top.id, title: 'Water the plants', isTodo: true, todoDue: Date.now() + 1000 })).note
+	await sleep(1500)
+	remind()
+	remind()
+	const reminders = await nc.notifications()
+	check('reminder: one notification with title and link', turnedOn.settings?.reminders && reminders.length === 1 && reminders[0].subject === 'Due: Water the plants' && reminders[0].link.endsWith('/apps/joplinnc/#/all/note/' + dueNote?.id), JSON.stringify([reminderJob, turnedOn, reminders]))
+	if (cfg.e2ee) check('reminder: a session that is not unlocked sees no title', (await new Nextcloud().notifications())[0]?.subject === 'A to-do is due')
+	await nc.put('/api/notes/' + dueNote?.id, { baseUpdatedTime: dueNote?.baseUpdatedTime, todoCompleted: true })
+	check('reminder: gone when the to-do is completed', (await nc.notifications()).length === 0)
+
+	// Export: a new profile of the Joplin app reads the JEX file; the Markdown files are compared with the notes
+	await nc.syncAll()
+	const exported = async (format) => (await nc.request('POST', '/api/export', { format }, { raw: true })).blob()
+	const basics = await nc.noteByTitle('Markdown basics')
+	const jex = await exported('jex')
+	const jexPath = `/data/export-${target}.jex`
+	toCli(jexPath, Buffer.from(await jex.arrayBuffer()))
+	const newProfile = `import-${target}`
+	const importOut = joplin(newProfile, 'import', jexPath, '--format', 'jex')
+	joplin(newProfile, 'use', top.title)
+	const inJoplin = joplin(newProfile, 'cat', 'Markdown basics')
+	const important = joplin(newProfile, 'tag', 'list', 'important')
+	check('export: Joplin imports the JEX file, with tags', basics && inJoplin.trim() === `Markdown basics\n\n${basics.body}`.trim() && important.includes('Markdown basics'), `${importOut} ${important} ${inJoplin}`)
+	const entries = await readArchive(await exported('md'))
+	const file = async (name) => (await entries.find((entry) => entry.name === name)?.read()) ?? new Blob([])
+	const basicsFile = await (await file(`${top.title}/Markdown basics.md`)).text()
+	check('export: Markdown files with front matter', basicsFile.startsWith('---\ntitle: Markdown basics\n') && basicsFile.includes('\n  - important\n') && basicsFile.endsWith(`---\n\n${basics?.body}`), `${entries.map((entry) => entry.name)} ${basicsFile}`)
+	const imageFile = await (await file(`${top.title}/With image.md`)).text()
+	const picturePath = /\]\(\.\.\/(_resources\/[^)]+\.png)\)/.exec(imageFile)?.[1]
+	const picture = Buffer.from(await (await file(decodeURIComponent(picturePath ?? ''))).arrayBuffer())
+	check('export: attachments, linked by their path', readdirSync(ATTACHMENTS).some((name) => sha256(readFileSync(join(ATTACHMENTS, name))) === sha256(picture)), `${picturePath} ${imageFile}`)
+	check('export: nothing missing', !entries.some((entry) => entry.name === 'not-exported.txt') && !(await jex.text()).includes('not-exported.txt'))
+
+	// Import: several notes with ids of the browser's choice; sending them again changes nothing
+	const chosen = ['a', 'b'].map((c) => c.repeat(31) + '1')
+	const toImport = chosen.map((id, i) => ({ id, parentId: top.id, title: 'Imported ' + i, body: `See :/${chosen[1 - i]}`, tags: ['imported'], properties: { createdTime: 1e12 } }))
+	const importedNotes = await nc.post('/api/notes/import', { notes: toImport })
+	const again = await nc.post('/api/notes/import', { notes: toImport.map((note) => ({ ...note, title: 'Changed' })) })
+	const importedNote = (await nc.get('/api/notes/' + chosen[0])).note
+	check('import: notes created with their ids, once', importedNotes.done?.length === 2 && again.done?.length === 2 && importedNote?.title === 'Imported 0' && importedNote.tags.length === 1 && importedNote.createdTime === 1e12, JSON.stringify([importedNotes, again, importedNote]))
+	await cliSync(target)
+	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
+	check('Joplin: imported notes', joplin(target, 'cat', chosen[1]).includes('See :/' + chosen[0]) && joplin(target, 'tag', 'list', 'imported').includes('Imported 1'))
 
 	// Full re-read (mark and sweep): a local item that is not on the sync target is removed
 	const ghostSource = await nc.noteByTitle('Markdown basics')
@@ -453,6 +570,8 @@ async function run(target) {
 
 	// Encryption turned on later in a Joplin app: the plain copies are removed
 	if (!cfg.e2ee) {
+		// First the changes made in the browser: Joplin only encrypts the notes it knows, and those it did not have yet stay plain.
+		await cliSync(target)
 		const enableOut = joplin(target, 'e2ee', 'enable', '--password', 'Later-Master-1')
 		// The CLI may stop its first sync after enabling (it re-uploads every item): sync again until it is done.
 		let cliOut = ''

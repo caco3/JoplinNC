@@ -134,7 +134,9 @@ class ItemSerializer {
 			if ($ms === 0) {
 				return '';
 			}
-			$value = gmdate('Y-m-d\TH:i:s', intdiv($ms, 1000)) . sprintf('.%03dZ', $ms % 1000);
+			// Rounded down, so that the milliseconds stay positive before 1970 too.
+			$seconds = (int)floor($ms / 1000);
+			$value = gmdate('Y-m-d\TH:i:s', $seconds) . sprintf('.%03dZ', $ms - $seconds * 1000);
 		} elseif (in_array($key, ItemParser::JSON_FIELDS, true)) {
 			if ($value === null || $value === '') {
 				return '';

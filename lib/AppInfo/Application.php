@@ -8,6 +8,7 @@ namespace OCA\JoplinNC\AppInfo;
 
 use OCA\JoplinNC\Listener\UserDeletedListener;
 use OCA\JoplinNC\Middleware\TranslateErrorsMiddleware;
+use OCA\JoplinNC\Notification\Notifier;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
@@ -24,6 +25,7 @@ class Application extends App implements IBootstrap {
 	public function register(IRegistrationContext $context): void {
 		$context->registerEventListener(UserDeletedEvent::class, UserDeletedListener::class);
 		$context->registerMiddleware(TranslateErrorsMiddleware::class);
+		$context->registerNotifierService(Notifier::class);
 	}
 
 	public function boot(IBootContext $context): void {

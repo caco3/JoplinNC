@@ -4,6 +4,37 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+- Notebooks: create sub-notebooks and move notebooks into others or to the top level (menu of a notebook)
+- Tags: rename and delete them (menu of a tag)
+- Trash: empty it, or delete a single notebook in it for good
+- Select several notes (list options → Select notes, with Shift for a range) to move, tag, complete, trash, restore or delete them at once
+- A conflict copy that is moved to a notebook becomes a normal note, like in the Joplin apps
+- Search with the filters of the Joplin apps: `title:`, `body:`, `tag:`, `notebook:`, `type:`, `iscompleted:`, `created:`, `updated:`, `due:`, `resource:`, `sourceurl:`, `id:`, `latitude:` and so on, `-` to exclude, `any:1`, `"exact phrases"` and `*`
+- The search also finds notes by the text that the Joplin desktop app recognised in their images and PDFs (OCR)
+- Lists of more than 1000 notes: *Show more* loads the next ones
+- A note changed here and in another Joplin app at the same time: changes in different lines are merged, like in the Joplin apps; a conflict copy is only made when both changed the same lines
+- Editor: a toolbar for bold, italic, headings, lists, checklists, quotes, links, code, tables and lines, with the shortcuts of Joplin (Ctrl+B, Ctrl+I, Ctrl+K, Ctrl+`)
+- Editor: find and replace in the note (Ctrl+F)
+- Templates, compatible with the Joplin plugin: notes with the tag `template` are offered under *New*, with variables such as `{{date}}` and the settings `template_title` and `template_tags`
+- Print a note or save it as PDF (note menu)
+- Duplicate a note with its tags (note menu)
+- **Reminders:** a Nextcloud notification when a to-do is due, in the browser and in the Nextcloud apps (off by default, see Settings → Reminders). Titles of end-to-end encrypted notes are not part of it while they are locked.
+- **Import and export:** all notes, a notebook or single notes as JEX file of the Joplin apps or as Markdown files in a ZIP archive; import of both, also of Markdown files from other programs (Settings → Import and export, and the menus of notebooks and notes)
+
+### Fixed
+- Text that could not be saved yet is no longer lost when you go back in the browser, open the same note again, create another note, enter a new password in the settings, a refresh fails, or the notes are locked meanwhile (session expired): the editor stays open, and after unlocking the text is saved.
+- A note deleted for good in another Joplin app while you edit it: your text is saved as a conflict copy, also when a sync removed the note here already.
+- *Delete permanently* checks the sync target first: a note restored in another Joplin app since the last sync is no longer deleted.
+- A note moved to the trash in another Joplin app while you edit it: the conflict copy with your text is listed under *Conflicts*. Before, it was in the trash too, and nowhere to be found.
+- A note locked in Joplin (note lock) shows that it is locked instead of its cipher text, and its text cannot be overwritten here.
+- Nothing is written to sync data that needs a newer Joplin version (`appMinVersion` in `info.json`), like in the Joplin apps.
+- One item that the Nextcloud database refuses no longer stops the sync for good: the other notes arrive, the error is shown, and the item is tried again with every sync.
+- Timers of the page are stopped when it is closed (made a test fail now and then).
+- Dates before 1970 (imported notes, for example) are read and written back exactly; with a fraction of a second they were damaged when the note was saved here.
+- Moving notes and notebooks, also to the trash and back, no longer changes the modification date you see, like in the Joplin apps.
+- End-to-end encryption with a Joplin Server: a note in an encrypted shared notebook is saved with the key of the share, so the others can still read it. Published notes, and notes in notebooks shared without encryption, are shown but not changed, and a notebook with such notes cannot be moved to the trash here: saving them here encrypted them with your own key and broke them for everyone else.
+
 ### Changed
 - The Integration workflow cancels the run of an older commit when a newer one is pushed to the same branch, and does not run for commits that only change Markdown files or `docs/`.
 

@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { getCanonicalLocale, translate } from '@nextcloud/l10n'
+import { getCanonicalLocale, translate, translatePlural } from '@nextcloud/l10n'
 
 /** Dates follow the Nextcloud user's language, not the browser's. */
 const LOCALE = getCanonicalLocale()
 
 /**
- * Translated text. Placeholder values are not HTML-escaped: the result only ever goes into text
- * (Vue's {{ }}, alert, confirm), which escapes it once more ("A & B" would show as "A &amp; B").
+ * Translated text. Placeholder values are neither HTML-escaped nor cleaned of HTML: the result only ever
+ * goes into text (Vue's {{ }}, alert, confirm, the title of a note), where "A & B" would become "A &amp; B",
+ * and "List<String>" would become "List".
  */
-export const t = (text, vars) => translate('joplinnc', text, vars, undefined, { escape: false })
+export const t = (text, vars) => translate('joplinnc', text, vars, undefined, { escape: false, sanitize: false })
+
+/** Like t() for texts that depend on a number, which the text gets as {n}. */
+export const n = (singular, plural, count) => translatePlural('joplinnc', singular, plural, count, { n: count })
 
 /** Joplin item ids: 32 hex characters. */
 export const ITEM_ID_RE = /^[0-9a-f]{32}$/

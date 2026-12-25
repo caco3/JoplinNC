@@ -38,7 +38,7 @@
 						{{ note.title || t('Untitled') }}
 					</h2>
 					<NcLoadingIcon v-if="busy" :size="20" />
-					<NcButton v-if="!readonly"
+					<NcButton v-if="!readonly && !note.isLocked"
 						variant="secondary"
 						:disabled="busy"
 						@click="$emit('edit')">
@@ -48,7 +48,7 @@
 						{{ t('Edit') }}
 					</NcButton>
 					<NcActions :disabled="busy" :aria-label="t('Note actions')">
-						<template v-if="!note.deletedTime">
+						<template v-if="!note.deletedTime && !sharedInClear">
 							<NcActionButton :close-after-click="true" @click="$emit('update', { isTodo: !note.isTodo })">
 								<template #icon>
 									<NcIconSvgWrapper :path="note.isTodo ? mdiNoteTextOutline : mdiCheckboxMarkedOutline" />
@@ -77,6 +77,12 @@
 								</template>
 								{{ t('Move to notebook') }}
 							</NcActionButton>
+							<NcActionButton v-if="!note.isLocked" :close-after-click="true" @click="$emit('duplicate')">
+								<template #icon>
+									<NcIconSvgWrapper :path="mdiContentDuplicate" />
+								</template>
+								{{ t('Duplicate') }}
+							</NcActionButton>
 							<NcActionButton :close-after-click="true" @click="$emit('trash')">
 								<template #icon>
 									<NcIconSvgWrapper :path="mdiDeleteOutline" />
@@ -84,7 +90,7 @@
 								{{ t('Move to trash') }}
 							</NcActionButton>
 						</template>
-						<template v-else>
+						<template v-else-if="note.deletedTime">
 							<NcActionButton :close-after-click="true" @click="$emit('restore')">
 								<template #icon>
 									<NcIconSvgWrapper :path="mdiDeleteRestore" />
@@ -98,11 +104,23 @@
 								{{ t('Delete permanently') }}
 							</NcActionButton>
 						</template>
-						<NcActionButton :close-after-click="true" @click="showHistory = true">
+						<NcActionButton v-if="!note.isLocked" :close-after-click="true" @click="showHistory = true">
 							<template #icon>
 								<NcIconSvgWrapper :path="mdiHistory" />
 							</template>
 							{{ t('Note history') }}
+						</NcActionButton>
+						<NcActionButton v-if="!note.isLocked" :close-after-click="true" @click="print">
+							<template #icon>
+								<NcIconSvgWrapper :path="mdiPrinterOutline" />
+							</template>
+							{{ t('Print or save as PDF') }}
+						</NcActionButton>
+						<NcActionButton v-if="!note.deletedTime && !note.isConflict" :close-after-click="true" @click="$emit('export')">
+							<template #icon>
+								<NcIconSvgWrapper :path="mdiExportVariant" />
+							</template>
+							{{ t('Export') }}
 						</NcActionButton>
 						<NcActionLink :href="noteLink" :close-after-click="true" target="_blank">
 							<template #icon>
@@ -187,13 +205,19 @@
 				<NcNoteCard v-if="note.deletedTime"
 					type="info"
 					:text="t('This note is in the trash since {date}.', { date: formatDateTime(note.deletedTime) })" />
+				<NcNoteCard v-if="note.isLocked"
+					type="info"
+					:text="t('This note is locked. Open it in a Joplin app to read or change it.')" />
 				<NcNoteCard v-if="note.isConflict" type="warning">
 					<p>{{ t('This is a conflict copy: the note was changed in two places at the same time, and this version could not be saved over the other one.') }}</p>
-					<p>{{ t('Compare it with the original, copy what you need, then move this copy to the trash.') }}</p>
+					<p>{{ t('Compare it with the original, copy what you need, then move this copy to the trash. Or move it to a notebook to keep it as a note of its own.') }}</p>
 					<NcButton v-if="note.conflictOriginalId" variant="secondary" @click="$emit('open-note', note.conflictOriginalId)">
 						{{ t('Open original note') }}
 					</NcButton>
 				</NcNoteCard>
+				<NcNoteCard v-if="sharedInClear"
+					type="info"
+					:text="t('This note is published or shared without encryption. Change it in a Joplin app, so that others can still read it.')" />
 				<NcNoteCard v-if="message" :type="message.type" :text="message.text" />
 				<div v-if="attachments.length" class="note-view__attachments">
 					<button type="button"
@@ -264,12 +288,13 @@
 
 <script>
 import {
-	mdiAlarm, mdiAlarmOff, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown, mdiChevronRight, mdiClose, mdiDeleteForeverOutline, mdiDeleteOutline, mdiDeleteRestore, mdiDownload, mdiFileDocumentOutline,
-	mdiFileImageOutline, mdiFileMusicOutline, mdiFileOutline, mdiFilePdfBox, mdiFileVideoOutline,
-	mdiFolderMoveOutline, mdiFolderOutline, mdiHistory, mdiLinkVariant, mdiMapMarkerOutline, mdiNoteTextOutline,
-	mdiOpenInNew, mdiPaperclip, mdiPencilOutline, mdiTagOutline, mdiTagPlusOutline,
+	mdiAlarm, mdiAlarmOff, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
+	mdiChevronRight, mdiClose, mdiContentDuplicate, mdiDeleteForeverOutline, mdiDeleteOutline, mdiDeleteRestore,
+	mdiDownload, mdiExportVariant, mdiFileDocumentOutline, mdiFileImageOutline, mdiFileMusicOutline, mdiFileOutline,
+	mdiFilePdfBox, mdiFileVideoOutline, mdiFolderMoveOutline, mdiFolderOutline, mdiHistory, mdiLinkVariant,
+	mdiMapMarkerOutline, mdiNoteTextOutline, mdiOpenInNew, mdiPaperclip, mdiPencilOutline, mdiPrinterOutline,
+	mdiTagOutline, mdiTagPlusOutline,
 } from '@mdi/js'
-import { translatePlural } from '@nextcloud/l10n'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActionInput from '@nextcloud/vue/components/NcActionInput'
 import NcActionLink from '@nextcloud/vue/components/NcActionLink'
@@ -284,7 +309,8 @@ import HistoryDialog from './HistoryDialog.vue'
 import NoteEditor from './NoteEditor.vue'
 import { resourceUrl } from '../api.js'
 import { clickedDiagramId, drawioUrl, loadDiagram, markDiagrams, replaceDiagram, saveDiagram } from '../drawio.js'
-import { formatDateTime, formatSize, isOverdue, ITEM_ID_RE, t, toggleTask } from '../util.js'
+import { printNote } from '../print.js'
+import { formatDateTime, formatSize, isOverdue, ITEM_ID_RE, n, t, toggleTask } from '../util.js'
 
 /** Milliseconds without a change in the search before its words are marked. */
 const HIGHLIGHT_DELAY = 250
@@ -308,8 +334,10 @@ export default {
 		folderTitle: { type: String, default: '' },
 		loading: { type: Boolean, default: false },
 		/** Search words to highlight in the note. */
-		highlight: { type: String, default: '' },
+		highlight: { type: Array, default: () => [] },
 		editing: { type: Boolean, default: false },
+		/** End-to-end encryption is used. */
+		encrypted: { type: Boolean, default: false },
 		/** A change is being written to Joplin Server. */
 		busy: { type: Boolean, default: false },
 		/** Result of the last change: { type: 'error' | 'warning' | 'success', text } */
@@ -321,7 +349,7 @@ export default {
 		allTags: { type: Array, default: () => [] },
 	},
 	emits: ['open-note', 'select-tag', 'select-folder', 'edit', 'done-editing', 'saved', 'conflict', 'deleted',
-		'update', 'move', 'trash', 'restore', 'delete', 'add-tag', 'remove-tag'],
+		'update', 'move', 'duplicate', 'export', 'trash', 'restore', 'delete', 'add-tag', 'remove-tag'],
 	data() {
 		return {
 			html: '',
@@ -336,7 +364,7 @@ export default {
 			mdiAlarm, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
 			mdiChevronRight, mdiDownload, mdiFolderOutline, mdiMapMarkerOutline, mdiNoteTextOutline, mdiOpenInNew,
 			mdiPaperclip, mdiTagOutline, mdiAlarmOff, mdiDeleteOutline, mdiDeleteRestore, mdiFolderMoveOutline,
-			mdiPencilOutline, mdiClose, mdiDeleteForeverOutline, mdiTagPlusOutline,
+			mdiPencilOutline, mdiClose, mdiDeleteForeverOutline, mdiTagPlusOutline, mdiPrinterOutline, mdiContentDuplicate, mdiExportVariant,
 			addingTag: false,
 			newTag: '',
 			/** draw.io diagram being edited: { id, data, title } */
@@ -346,7 +374,11 @@ export default {
 	computed: {
 		/** Notes in the trash and conflict copies are not edited here. */
 		readonly() {
-			return !!this.note?.deletedTime || !!this.note?.isConflict
+			return !!this.note?.deletedTime || !!this.note?.isConflict || this.sharedInClear
+		},
+		/** With end-to-end encryption, the server refuses to change notes others read without a key. */
+		sharedInClear() {
+			return this.encrypted && !!this.note?.isSharedInClear
 		},
 		tagSuggestions() {
 			const used = new Set((this.note?.tags || []).map((tag) => tag.id))
@@ -398,7 +430,7 @@ export default {
 	},
 	methods: {
 		t,
-		n: (singular, plural, count) => translatePlural('joplinnc', singular, plural, count, { n: count }),
+		n,
 		formatDateTime,
 		formatSize,
 		isOverdue,
@@ -426,6 +458,14 @@ export default {
 			} finally {
 				this.renderedId = note.id
 				this.rendering = false
+			}
+		},
+		async print() {
+			try {
+				await printNote(this.note)
+			} catch (e) {
+				console.error('JoplinNC: printing failed', e)
+				window.alert(t('The note could not be printed: {error}', { error: e.message }))
 			}
 		},
 		restoreVersion({ title, body }) {
@@ -490,7 +530,7 @@ export default {
 				mark.replaceWith(doc.createTextNode(mark.textContent))
 			}
 			root.normalize()
-			const words = this.highlight.trim().split(/\s+/).filter(Boolean)
+			const words = this.highlight
 				.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
 			if (!words.length) return
 			const re = new RegExp(words.join('|'), 'gi')

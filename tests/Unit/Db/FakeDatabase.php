@@ -115,8 +115,10 @@ class FakeDatabase {
 		$expr->method('eq')->willReturnCallback(fn ($a, $b) => "$a = $b");
 		$expr->method('neq')->willReturnCallback(fn ($a, $b) => "$a <> $b");
 		$expr->method('gt')->willReturnCallback(fn ($a, $b) => "$a > $b");
+		$expr->method('lte')->willReturnCallback(fn ($a, $b) => "$a <= $b");
 		$expr->method('isNull')->willReturnCallback(fn ($a) => "$a IS NULL");
 		$expr->method('like')->willReturnCallback(fn ($a, $b) => "$a LIKE $b ESCAPE '\\'");
+		$expr->method('notLike')->willReturnCallback(fn ($a, $b) => "$a NOT LIKE $b ESCAPE '\\'");
 		$expr->method('iLike')->willReturnCallback(fn ($a, $b) => "LOWER($a) LIKE LOWER($b) ESCAPE '\\'");
 		$expr->method('in')->willReturnCallback(fn ($a, $b) => $state->in($a, $b));
 		$expr->method('orX')->willReturnCallback(fn (...$parts) => new FakeSql('(' . implode(' OR ', array_map('strval', $parts)) . ')'));

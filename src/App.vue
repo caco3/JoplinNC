@@ -22,6 +22,9 @@
 					:expand="expandedFolders"
 					@select="select({ kind: 'folder', id: $event })"
 					@rename="renameFolder"
+					@create="askName = { kind: 'folder', parentId: $event }"
+					@move="openMoveDialog({ kind: 'folder', id: $event })"
+					@export="exportFolder"
 					@trash="trashFolder" />
 				<NcAppNavigationNewItem v-if="state.configured"
 					:name="t('New notebook')"
@@ -38,9 +41,20 @@
 						:key="tag.id"
 						:name="tag.title"
 						:active="selection.kind === 'tag' && selection.id === tag.id"
+						:editable="true"
+						:edit-label="t('Rename tag')"
+						@update:name="renameTag(tag.id, $event)"
 						@click.prevent="select({ kind: 'tag', id: tag.id })">
 						<template #icon>
 							<NcIconSvgWrapper :path="mdiTagOutline" />
+						</template>
+						<template #actions>
+							<NcActionButton :close-after-click="true" @click="deleteTag(tag)">
+								<template #icon>
+									<NcIconSvgWrapper :path="mdiDeleteOutline" />
+								</template>
+								{{ t('Delete tag') }}
+							</NcActionButton>
 						</template>
 						<template #counter>
 							<NcCounterBubble :count="tag.noteCount" />
@@ -125,10 +139,20 @@
 					:href-for="noteHref"
 					:can-create="!!createTarget"
 					:trashed-folders="selection.kind === 'trash' ? trashedFolders : []"
+					:view="selection.kind"
+					:tag="selection.kind === 'tag' ? tags.find((tag) => tag.id === selection.id)?.title : ''"
+					:progress="progress"
+					:message="listMessage || (note ? null : message)"
+					:templates="templates"
 					@create="createNote"
+					@create-from="createFromTemplate"
 					@restore-folder="restoreFolder"
+					@delete-folder="emptyTrash"
+					@empty-trash="emptyTrash('')"
+					@batch="onBatch"
 					@select="openNote"
 					@update:settings="saveSettings"
+					@more="loadMoreNotes"
 					@retry="sync"
 					@connection="showConnection = true" />
 			</template>
@@ -144,16 +168,19 @@
 					</NcButton>
 				</template>
 			</NcEmptyContent>
-			<UnlockView v-else-if="locked" @unlocked="onUnlocked" />
-			<NoteView v-else
+			<UnlockView v-if="state.configured && locked" @unlocked="onUnlocked" />
+			<!-- Locked while typing (session expired): the editor stays, hidden, until its text is saved. -->
+			<NoteView v-if="(state.configured || !loaded) && (!locked || editing)"
+				v-show="!locked"
 				ref="noteView"
 				:note="note"
 				:save-changes="saveNoteChanges"
 				:error="noteError"
 				:folder-title="noteFolderTitle"
 				:loading="loadingNote"
-				:highlight="query"
+				:highlight="searchWords"
 				:editing="editing"
+				:encrypted="!!state.e2ee?.enabled"
 				:busy="busy"
 				:message="message"
 				:note-link="note ? absoluteNoteLink(note.id) : '#'"
@@ -164,7 +191,9 @@
 				@conflict="onConflict"
 				@deleted="onDeletedElsewhere"
 				@update="updateNote"
-				@move="openMoveDialog"
+				@duplicate="duplicateNote"
+				@export="exportNotes([note.id])"
+				@move="openMoveDialog({ kind: 'note' })"
 				@trash="trashNote"
 				@restore="restoreNote"
 				@delete="deleteNote"
@@ -175,19 +204,45 @@
 				@select-folder="select({ kind: 'folder', id: $event })" />
 		</NcAppContent>
 
-		<SettingsDialog v-model:open="showConnection" @changed="onConnectionChanged" />
+		<SettingsDialog v-model:open="showConnection"
+			:save-open-note="saveEditor"
+			:reminders="settings.reminders"
+			@update:reminders="saveSettings({ reminders: $event })"
+			@import="showConnection = false; importing = true"
+			@export="showConnection = false; exportAll()"
+			@changed="onConnectionChanged" />
 
 		<NcDialog v-if="showMove"
-			:name="t('Move to notebook')"
+			:name="moveSubject.kind === 'folder' ? t('Move notebook') : t('Move to notebook')"
 			:open="showMove"
 			:buttons="moveButtons"
 			@update:open="showMove = $event">
 			<NcSelect v-model="moveTarget"
-				:options="folderOptions"
+				:options="moveOptions"
 				:input-label="t('Notebook')"
 				:clearable="false"
 				label="label" />
 		</NcDialog>
+
+		<ExportDialog v-if="exporting" :subject="exporting" @close="exporting = null" />
+		<ImportDialog v-if="importing"
+			:notebooks="folderOptions"
+			@done="onImported"
+			@close="importing = false" />
+
+		<PromptDialog v-if="askName?.kind === 'folder'"
+			:name="t('New sub-notebook')"
+			:label="t('Notebook name')"
+			:action="t('Create')"
+			@submit="createFolder($event, askName.parentId)"
+			@close="askName = null" />
+		<PromptDialog v-if="askName?.kind === 'tag'"
+			:name="t('Add tag')"
+			:label="t('Tag name')"
+			:action="t('Add tag')"
+			:suggestions="allTags.map((tag) => tag.title)"
+			@submit="changeNotes('addTag', askName.ids, $event)"
+			@close="askName = null" />
 	</NcContent>
 </template>
 
@@ -196,6 +251,7 @@ import {
 	mdiAlertCircleOutline, mdiAlertOutline, mdiCloudCheckOutline, mdiCogOutline, mdiDeleteOutline,
 	mdiFolderPlusOutline, mdiLockOutline, mdiNoteMultipleOutline, mdiNoteTextOutline, mdiSync, mdiTagOutline,
 } from '@mdi/js'
+import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
 import NcAppNavigationCaption from '@nextcloud/vue/components/NcAppNavigationCaption'
@@ -210,16 +266,28 @@ import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
+import ExportDialog from './components/ExportDialog.vue'
 import FolderItem from './components/FolderItem.vue'
+import ImportDialog from './components/ImportDialog.vue'
 import NoteList from './components/NoteList.vue'
 import NoteView from './components/NoteView.vue'
+import PromptDialog from './components/PromptDialog.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import UnlockView from './components/UnlockView.vue'
 import { api } from './api.js'
-import { formatRelative, t } from './util.js'
+import { saveMerging } from './merge.js'
+import { forgetPrinted } from './print.js'
+import { fromTemplate, TEMPLATE_TAG } from './templates.js'
+import { formatRelative, n, t } from './util.js'
 
 /** Sync again when the tab regains focus and the last sync is older than this. */
 const FOCUS_SYNC_AFTER_MS = 60 * 1000
+
+/** Notes listed at first, and how many more "Show more" adds. */
+const NOTE_LIMIT = 1000
+
+/** Notes changed with one request: small enough to show progress and to stay far below time limits. */
+const BATCH_SIZE = 20
 const KINDS = ['all', 'folder', 'tag', 'trash', 'conflicts']
 const ID_RE = /^[a-f0-9]{32}$/
 
@@ -250,9 +318,9 @@ function buildHash(selection, noteId) {
 export default {
 	name: 'App',
 	components: {
-		FolderItem, NcAppContent, NcAppNavigation, NcAppNavigationCaption, NcAppNavigationItem,
+		ExportDialog, FolderItem, ImportDialog, NcActionButton, NcAppContent, NcAppNavigation, NcAppNavigationCaption, NcAppNavigationItem,
 		NcAppNavigationNewItem, NcAppNavigationSpacer, NcButton, NcContent, NcCounterBubble, NcDialog, NcEmptyContent,
-		NcIconSvgWrapper, NcLoadingIcon, NcSelect, NoteList, NoteView, SettingsDialog, UnlockView,
+		NcIconSvgWrapper, NcLoadingIcon, NcSelect, NoteList, NoteView, PromptDialog, SettingsDialog, UnlockView,
 	},
 	data() {
 		return {
@@ -263,11 +331,13 @@ export default {
 				counts: { notes: 0, trash: 0, conflicts: 0 },
 				settings: {},
 			},
-			settings: { sort: 'updated', order: '', showCompleted: true, todosOnTop: true },
+			settings: { sort: 'updated', order: '', showCompleted: true, todosOnTop: true, reminders: false },
 			folders: [],
 			tags: [],
 			allTags: [],
 			trashedFolders: [],
+			/** Notes with the tag "template". */
+			templates: [],
 			selection: { kind: 'all', id: '' },
 			query: '',
 			notes: [],
@@ -286,12 +356,26 @@ export default {
 			editing: false,
 			busy: false,
 			message: null,
-			/** The server returned only the first 1000 notes of the list. */
+			/** The server returned only the first noteLimit notes of the list. */
 			notesTruncated: false,
+			noteLimit: NOTE_LIMIT,
+			/** Words of the search, without its filters, to mark in the open note. */
+			searchWords: [],
 			notesError: '',
 			creatingFolder: false,
 			showMove: false,
 			moveTarget: null,
+			/** What the move dialog moves: { kind: 'note' }, { kind: 'notes', ids } or { kind: 'folder', id }. */
+			moveSubject: { kind: 'note' },
+			/** Open name dialog: { kind: 'folder', parentId } or { kind: 'tag', ids }. */
+			askName: null,
+			/** What the export dialog is open for, see ExportDialog. */
+			exporting: null,
+			importing: false,
+			/** Shown in the note list while several notes are changed. */
+			progress: '',
+			/** Result of a change of several notes, shown in the note list. */
+			listMessage: null,
 			listTimer: null,
 			mdiFolderPlusOutline,
 			mdiAlertCircleOutline, mdiAlertOutline, mdiCloudCheckOutline, mdiCogOutline, mdiDeleteOutline, mdiLockOutline,
@@ -344,10 +428,20 @@ export default {
 			}
 			return out
 		},
+		/** Where the subject of the move dialog can go: a notebook not into itself, but to the top level. */
+		moveOptions() {
+			if (this.moveSubject.kind !== 'folder') return this.folderOptions
+			const below = new Set([this.moveSubject.id])
+			for (let size = 0; size !== below.size;) {
+				size = below.size
+				this.folders.forEach((f) => below.has(f.parentId) && below.add(f.id))
+			}
+			return [{ id: '', label: t('Top level') }, ...this.folderOptions.filter((o) => !below.has(o.id))]
+		},
 		moveButtons() {
 			return [
 				{ label: t('Cancel'), callback: () => {} },
-				{ label: t('Move'), variant: 'primary', callback: () => this.moveNote() },
+				{ label: t('Move'), variant: 'primary', callback: () => this.move() },
 			]
 		},
 		noteFolderTitle() {
@@ -380,7 +474,10 @@ export default {
 	watch: {
 		query() {
 			clearTimeout(this.queryTimer)
-			this.queryTimer = setTimeout(() => this.loadNotes(), 250)
+			this.queryTimer = setTimeout(() => {
+				this.noteLimit = NOTE_LIMIT
+				this.loadNotes()
+			}, 250)
 		},
 	},
 	async mounted() {
@@ -405,6 +502,8 @@ export default {
 	beforeUnmount() {
 		window.removeEventListener('focus', this.onFocus)
 		window.removeEventListener('popstate', this.onPopState)
+		clearTimeout(this.queryTimer)
+		clearTimeout(this.listTimer)
 	},
 	methods: {
 		t,
@@ -414,17 +513,23 @@ export default {
 		async loadAll() {
 			this.applyState(await api.state())
 			if (!this.state.configured || this.locked) {
-				this.folders = []
-				this.tags = []
-				this.notes = []
-				this.note = null
+				this.clearLists()
+				if (!this.editing) this.note = null
 				return
 			}
 			await Promise.all([this.loadFolders(), this.loadNotes()])
 		},
 		applyState(state) {
 			this.state = state
+			if (this.locked) this.clearLists()
+			// Once locked, a note stays in the page only while the editor has text that is not saved yet.
+			if (this.locked && this.editing && !this.$refs.noteView?.$refs.editor?.hasUnsavedText()) this.editing = false
 			if (state.settings) this.settings = { ...this.settings, ...state.settings }
+		},
+		/** Nothing readable stays in the page when the notes are locked. */
+		clearLists() {
+			for (const list of ['folders', 'tags', 'allTags', 'templates', 'trashedFolders', 'notes']) this[list] = []
+			forgetPrinted()
 		},
 		async loadFolders() {
 			const data = await api.folders()
@@ -432,6 +537,15 @@ export default {
 			this.tags = data.tags
 			this.allTags = data.allTags || []
 			this.trashedFolders = data.trashedFolders || []
+			await this.loadTemplates()
+		},
+		async loadTemplates() {
+			const tag = this.tags.find((x) => x.title.toLowerCase() === TEMPLATE_TAG)
+			try {
+				this.templates = tag ? (await api.notes({ tag: tag.id, sort: 'title', limit: 50 })).notes : []
+			} catch (e) {
+				console.warn('JoplinNC: the templates could not be loaded', e)
+			}
 		},
 		async loadNotes() {
 			const request = ++this.notesRequest
@@ -443,6 +557,7 @@ export default {
 					order: this.settings.order,
 					completed: this.settings.showCompleted ? 1 : 0,
 					todosOnTop: this.settings.todosOnTop ? 1 : 0,
+					limit: this.noteLimit,
 				}
 				const kind = this.selection.kind
 				if (kind === 'trash' || kind === 'conflicts') {
@@ -458,6 +573,8 @@ export default {
 				if (request === this.notesRequest) {
 					this.notes = data.notes
 					this.notesTruncated = !!data.truncated
+					// Unchanged after a sync: assigning it would scroll the open note to the first match again.
+					if (String(data.words || []) !== String(this.searchWords)) this.searchWords = data.words || []
 					this.notesError = ''
 				}
 			} catch (e) {
@@ -470,9 +587,15 @@ export default {
 				if (request === this.notesRequest) this.loadingNotes = false
 			}
 		},
+		loadMoreNotes() {
+			this.noteLimit += NOTE_LIMIT
+			return this.loadNotes()
+		},
 		select(selection) {
 			this.selection = selection
+			this.noteLimit = NOTE_LIMIT
 			this.query = ''
+			this.listMessage = null
 			this.showDetails = false
 			this.writeHash()
 			this.loadNotes()
@@ -480,9 +603,13 @@ export default {
 		/** Saves the open editor before it closes; false (editor stays open, error shown) if that failed. */
 		async closeEditor() {
 			if (!this.editing) return true
-			const saved = await (this.$refs.noteView?.$refs.editor?.flush() ?? true)
+			const saved = await this.saveEditor()
 			if (saved) this.editing = false
 			return saved
+		},
+		/** Saves what is typed so far; false if that failed. */
+		async saveEditor() {
+			return await (this.$refs.noteView?.$refs.editor?.flush() ?? true)
 		},
 		async openNote(id, { history = true } = {}) {
 			if (id !== this.selectedNoteId) {
@@ -499,7 +626,8 @@ export default {
 				const note = (await api.note(id)).note
 				if (this.selectedNoteId === id) this.note = note
 			} catch (e) {
-				if (this.selectedNoteId === id) {
+				// The same note again: without it the editor would close, and with it the text not saved yet.
+				if (this.selectedNoteId === id && !this.editing) {
 					this.note = null
 					this.noteError = e.message
 				}
@@ -516,10 +644,16 @@ export default {
 				window.history.pushState(null, '', hash)
 			}
 		},
-		onPopState() {
+		async onPopState() {
 			const route = parseHash(window.location.hash)
+			if (route.noteId !== this.selectedNoteId && !(await this.closeEditor())) {
+				// The editor stays open with the error: show its address again.
+				this.writeHash()
+				return
+			}
 			if (route.selection.kind !== this.selection.kind || route.selection.id !== this.selection.id) {
 				this.selection = route.selection
+				this.noteLimit = NOTE_LIMIT
 				this.query = ''
 				this.loadNotes()
 			}
@@ -533,7 +667,7 @@ export default {
 		},
 		async saveSettings(settings) {
 			this.settings = { ...this.settings, ...settings }
-			this.loadNotes()
+			if (!('reminders' in settings)) this.loadNotes() // the others change the list
 			try {
 				this.settings = (await api.saveSettings(this.settings)).settings
 			} catch (e) {
@@ -568,6 +702,8 @@ export default {
 		},
 		async onUnlocked() {
 			await this.loadAll()
+			// Text typed before the notes were locked.
+			await this.saveEditor()
 			if (this.selectedNoteId) this.openNote(this.selectedNoteId, { history: false })
 			this.sync()
 		},
@@ -595,7 +731,8 @@ export default {
 					// The user may have opened another note meanwhile.
 					if (this.selectedNoteId === id) this.note = note
 				} catch (e) {
-					if (this.selectedNoteId === id) {
+					// Without the note the editor would close, and with it the text not saved yet.
+					if (this.selectedNoteId === id && !this.editing) {
 						this.note = null
 						this.noteError = e.message
 					}
@@ -633,7 +770,7 @@ export default {
 		},
 		async createNote(isTodo) {
 			const parentId = this.createTarget
-			if (!parentId) return
+			if (!parentId || !(await this.closeEditor())) return
 			const result = await this.write(() => api.createNote({ parentId, isTodo }))
 			if (result?.note) {
 				this.note = result.note
@@ -641,16 +778,47 @@ export default {
 				this.editing = true
 			}
 		},
+		/** Creates a note with tags and opens it in the editor. */
+		async createFilledNote(values) {
+			if (!(await this.closeEditor())) return
+			const result = await this.write(() => api.createNote(values))
+			if (!result?.note) return
+			await this.openNote(result.note.id)
+			this.editing = true
+		},
+		async createFromTemplate(id) {
+			const parentId = this.createTarget
+			if (!parentId) return
+			try {
+				const { note } = await api.note(id)
+				await this.createFilledNote({ ...fromTemplate(note), parentId, isTodo: note.isTodo })
+			} catch (e) {
+				this.message = { type: 'error', text: t('Could not load the note: {error}', { error: e.message }) }
+			}
+		},
+		duplicateNote() {
+			const { title, body, parentId, isTodo, todoDue, tags, markupLanguage } = this.note
+			return this.createFilledNote({ title: t('{title} (copy)', { title }).trim(), body, parentId, isTodo, todoDue, tags: tags.map((tag) => tag.title), properties: { markupLanguage } })
+		},
 		async updateNote(changes) {
 			const id = this.note?.id
 			if (!id) return
-			const result = await this.write(() => api.updateNote(id, changes))
+			const result = await this.write(() => this.sendChanges(changes))
 			if (!result) return
 			if (result.conflictId) {
 				this.onConflict({ conflictId: result.conflictId, note: result.note })
 			} else if (this.selectedNoteId === id) {
 				this.note = result.note
 			}
+		},
+		/** Changes the open note; a new title or body is merged with changes made elsewhere meanwhile. */
+		sendChanges(changes) {
+			const base = this.note
+			// Merging needs the version the new text comes from.
+			if (changes.baseUpdatedTime !== base.baseUpdatedTime) return api.updateNote(base.id, changes)
+			return saveMerging(base.id, base, () => changes, (merged) => {
+				changes = { ...changes, ...merged }
+			})
 		},
 		/**
 		 * Like updateNote(), for callers that must know the outcome (the draw.io dialog):
@@ -659,7 +827,7 @@ export default {
 		async saveNoteChanges(changes) {
 			const id = this.note?.id
 			if (!id) throw new Error(t('No note selected'))
-			const result = await api.updateNote(id, changes)
+			const result = await this.sendChanges(changes)
 			if (result.conflictId) {
 				this.onConflict({ conflictId: result.conflictId, note: result.note })
 				throw new Error(t('This note was changed in another Joplin app. Your version was saved as a conflict copy (see "Conflicts").'))
@@ -668,9 +836,20 @@ export default {
 			this.reloadAfterWrite()
 			return result.note
 		},
-		openMoveDialog() {
-			this.moveTarget = this.folderOptions.find((o) => o.id === this.note?.parentId) || null
+		openMoveDialog(subject = { kind: 'note' }) {
+			this.moveSubject = subject
+			const parentId = subject.kind === 'note'
+				? this.note?.parentId
+				: this.folders.find((f) => f.id === subject.id)?.parentId
+			this.moveTarget = this.moveOptions.find((o) => o.id === parentId) || null
 			this.showMove = true
+		},
+		move() {
+			const { kind, id, ids } = this.moveSubject
+			if (!this.moveTarget) return null
+			if (kind === 'folder') return this.moveFolder(id, this.moveTarget.id)
+			if (kind === 'notes') return this.changeNotes('move', ids, this.moveTarget.id)
+			return this.moveNote()
 		},
 		async moveNote() {
 			const target = this.moveTarget?.id
@@ -705,8 +884,8 @@ export default {
 			}
 			this.reloadAfterWrite()
 		},
+		/** The editor stays open: its text could not be saved and is nowhere else. */
 		onDeletedElsewhere() {
-			this.editing = false
 			this.message = { type: 'error', text: t('This note was deleted in another Joplin app.') }
 			this.reloadAfterWrite()
 		},
@@ -739,10 +918,126 @@ export default {
 		async restoreFolder(id) {
 			await this.write(() => api.restoreFolder(id), t('The notebook was restored.'))
 		},
-		async createFolder(title) {
+		/** Actions of the note list for the selected notes. */
+		onBatch(action, ids) {
+			switch (action) {
+				case 'move': return this.openMoveDialog({ kind: 'notes', ids })
+				case 'addTag':
+					this.askName = { kind: 'tag', ids }
+					return null
+				case 'removeTag': return this.changeNotes('removeTag', ids, this.selection.id)
+				case 'export': return this.exportNotes(ids)
+				case 'complete': return this.changeNotes('complete', ids, '1')
+				case 'reopen': return this.changeNotes('complete', ids, '0')
+				case 'delete':
+					if (!window.confirm(n('Delete {n} note permanently? This cannot be undone.', 'Delete {n} notes permanently? This cannot be undone.', ids.length))) return null
+					// falls through
+				default: return this.changeNotes(action, ids)
+			}
+		},
+		/** Changes several notes in portions; one that cannot be changed does not stop the others. */
+		async changeNotes(action, ids, value = '') {
+			if (this.progress || !(await this.closeEditor())) return
+			let done = 0
+			let error = ''
+			this.listMessage = null
+			try {
+				for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+					this.progress = t('{done} of {total} notes…', { done: i, total: ids.length })
+					const result = await api.changeNotes(ids.slice(i, i + BATCH_SIZE), action, value)
+					done += result.done.length
+					error ||= result.failed[0]?.error || ''
+					// The sync target failed in the middle: the others would fail too.
+					if (result.done.length + result.failed.length < ids.slice(i, i + BATCH_SIZE).length) break
+				}
+			} catch (e) {
+				error = e.message
+			}
+			this.progress = ''
+			this.listMessage = error
+				? { type: 'error', text: t('{done} of {total} notes were changed. {error}', { done, total: ids.length, error }) }
+				: { type: 'success', text: n('{n} note was changed.', '{n} notes were changed.', done) }
+			await this.reloadAfterWrite()
+			await this.reloadOpenNote(ids)
+		},
+		/** Shows the open note as it is after a change of these notes; closes it if it was deleted. */
+		async reloadOpenNote(ids) {
+			const id = this.selectedNoteId
+			if (!id || !ids.includes(id)) return
+			try {
+				const note = (await api.note(id)).note
+				if (this.selectedNoteId === id) this.note = note
+			} catch (e) {
+				// Any other error says nothing about the note, and an open editor may have text that is not saved yet.
+				if (this.selectedNoteId !== id || this.editing || e.status !== 404) return
+				this.selectedNoteId = ''
+				this.note = null
+				this.writeHash(true)
+			}
+		},
+		/** Deletes everything in the trash for good, or one notebook in it. */
+		async emptyTrash(folderId = '') {
+			const folder = this.trashedFolders.find((f) => f.id === folderId)
+			const question = folder
+				? t('Delete the notebook "{title}" with everything in it permanently? This cannot be undone.', { title: folder.title })
+				: t('Delete everything in the trash permanently? This cannot be undone.')
+			if (this.progress || !window.confirm(question)) return
+			this.listMessage = null
+			this.progress = t('Emptying the trash…')
+			try {
+				// The server works for a limited time per request.
+				for (let left = Infinity; left > 0;) {
+					const { remaining } = await api.emptyTrash(folderId)
+					if (remaining >= left) break
+					left = remaining
+					if (left) this.progress = t('Emptying the trash, {n} left…', { n: left })
+				}
+			} catch (e) {
+				this.listMessage = { type: 'error', text: t('Could not delete: {error}', { error: e.message }) }
+			}
+			this.progress = ''
+			await this.reloadAfterWrite()
+			if (this.note?.deletedTime) await this.reloadOpenNote([this.selectedNoteId])
+		},
+		async moveFolder(id, parentId) {
+			await this.write(() => api.moveFolder(id, parentId), t('The notebook was moved.'))
+		},
+		async renameTag(id, title) {
+			if (!title.trim()) return
+			await this.write(() => api.renameTag(id, title.trim()))
+			await this.reloadOpenNote([this.selectedNoteId])
+		},
+		async deleteTag(tag) {
+			if (!window.confirm(t('Delete the tag "{title}"? It is removed from all notes; the notes stay.', { title: tag.title }))) return
+			const result = await this.write(() => api.deleteTag(tag.id), t('The tag was deleted.'))
+			if (result && this.selection.kind === 'tag' && this.selection.id === tag.id) this.select({ kind: 'all', id: '' })
+			await this.reloadOpenNote([this.selectedNoteId])
+		},
+		exportAll() {
+			this.exporting = { text: t('All notebooks and notes'), file: 'Joplin', what: {} }
+		},
+		exportFolder(id) {
+			const title = this.folders.find((folder) => folder.id === id)?.title ?? ''
+			this.exporting = { text: t('The notebook "{title}" with everything in it', { title }), file: title, what: { folder: id } }
+		},
+		async exportNotes(ids) {
+			// What is being typed belongs into the file.
+			if (!(await this.closeEditor())) return
+			const title = this.notes.find((note) => note.id === ids[0])?.title || this.note?.title || ''
+			this.exporting = ids.length === 1
+				? { text: t('The note "{title}"', { title }), file: title, what: { notes: ids } }
+				: { text: n('{n} note', '{n} notes', ids.length), file: 'Joplin', what: { notes: ids } }
+		},
+		/** Shows what was imported; the dialog with the result stays open. */
+		async onImported(folderId) {
+			await this.loadFolders()
+			if (folderId) this.select({ kind: 'folder', id: folderId })
+			await this.reloadAfterWrite()
+		},
+		async createFolder(title, parentId = '') {
 			this.creatingFolder = true
 			try {
-				const result = await this.write(() => api.createFolder(title.trim()))
+				const result = await this.write(() => api.createFolder(title.trim(), parentId))
 				if (result?.id) {
 					await this.loadFolders()
 					this.select({ kind: 'folder', id: result.id })
@@ -762,7 +1057,13 @@ export default {
 		},
 		async onConnectionChanged() {
 			this.clientSyncError = ''
+			if (!(await this.closeEditor())) {
+				this.applyState(await api.state())
+				// Still connected (a new password): the editor stays open with its text.
+				if (this.state.configured) return
+			}
 			this.selectedNoteId = ''
+			this.editing = false
 			this.note = null
 			this.selection = { kind: 'all', id: '' }
 			this.writeHash(true)

@@ -63,6 +63,23 @@
 				{{ t('Done') }}
 			</NcButton>
 		</div>
+		<div v-show="layout !== 'preview'"
+			class="note-editor__format"
+			role="toolbar"
+			:aria-label="t('Formatting')">
+			<NcButton v-for="{ command, label, icon, shortcut } in formats"
+				:key="command"
+				variant="tertiary"
+				:aria-label="label"
+				:title="shortcut ? `${label} (${shortcut})` : label"
+				:disabled="!editor"
+				@mousedown.prevent
+				@click="command === 'find' ? editor.find() : editor.format(command)">
+				<template #icon>
+					<NcIconSvgWrapper :path="icon" />
+				</template>
+			</NcButton>
+		</div>
 		<NcNoteCard v-if="errorText" type="error">
 			<p>{{ errorText }}</p>
 			<NcButton variant="secondary" @click="save">
@@ -93,7 +110,11 @@
 </template>
 
 <script>
-import { mdiDraw, mdiEyeOutline, mdiLinkVariant, mdiPaperclip, mdiPencilOutline, mdiViewSplitVertical } from '@mdi/js'
+import {
+	mdiCodeBraces, mdiCodeTags, mdiDraw, mdiEyeOutline, mdiFormatBold, mdiFormatHeaderPound, mdiFormatItalic, mdiFormatListBulleted,
+	mdiFormatListChecks, mdiFormatListNumbered, mdiFormatQuoteClose, mdiFormatStrikethrough, mdiLink, mdiLinkVariant, mdiMinus,
+	mdiPaperclip, mdiPencilOutline, mdiTable, mdiTextSearch, mdiViewSplitVertical,
+} from '@mdi/js'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
@@ -102,6 +123,7 @@ import DiagramDialog from './DiagramDialog.vue'
 import NoteLinkDialog from './NoteLinkDialog.vue'
 import { api } from '../api.js'
 import { clickedDiagramId, diagramIdIn, diagramLink, drawioUrl, LINK_RE, loadDiagram, markDiagrams, saveDiagram } from '../drawio.js'
+import { saveMerging } from '../merge.js'
 import { REVISION_INTERVAL_MS, revisionFor } from '../revisions.js'
 import { noteLink, t } from '../util.js'
 
@@ -126,7 +148,8 @@ export default {
 		return {
 			title: this.note.title,
 			body: this.note.body,
-			base: this.note.baseUpdatedTime,
+			/** The version on the sync target that the text is based on. */
+			base: { title: this.note.title, body: this.note.body, baseUpdatedTime: this.note.baseUpdatedTime },
 			editor: null,
 			dirty: false,
 			status: 'saved',
@@ -158,11 +181,31 @@ export default {
 				{ value: 'preview', label: t('Preview only'), icon: mdiEyeOutline },
 			]
 		},
+		formats() {
+			const key = (letter) => (/Mac|iP(hone|ad)/.test(navigator.platform) ? '⌘' : t('Ctrl') + '+') + letter
+			return [
+				{ command: 'bold', label: t('Bold'), icon: mdiFormatBold, shortcut: key('B') },
+				{ command: 'italic', label: t('Italic'), icon: mdiFormatItalic, shortcut: key('I') },
+				{ command: 'strikethrough', label: t('Strikethrough'), icon: mdiFormatStrikethrough },
+				{ command: 'heading', label: t('Heading (repeat for the next level)'), icon: mdiFormatHeaderPound },
+				{ command: 'bullet', label: t('Bulleted list'), icon: mdiFormatListBulleted },
+				{ command: 'number', label: t('Numbered list'), icon: mdiFormatListNumbered },
+				{ command: 'check', label: t('Checklist'), icon: mdiFormatListChecks },
+				{ command: 'quote', label: t('Quote'), icon: mdiFormatQuoteClose },
+				{ command: 'link', label: t('Link'), icon: mdiLink, shortcut: key('K') },
+				{ command: 'code', label: t('Code'), icon: mdiCodeTags, shortcut: key('`') },
+				{ command: 'codeBlock', label: t('Code block'), icon: mdiCodeBraces },
+				{ command: 'table', label: t('Table'), icon: mdiTable },
+				{ command: 'rule', label: t('Horizontal line'), icon: mdiMinus },
+				{ command: 'find', label: t('Find and replace'), icon: mdiTextSearch, shortcut: key('F') },
+			]
+		},
 		statusText() {
 			switch (this.status) {
 				case 'saving': return t('Saving…')
 				case 'unsaved': return t('Unsaved changes')
 				case 'error': return t('Not saved')
+				case 'merged': return t('Saved, with changes from another Joplin app')
 				default: return t('Saved')
 			}
 		},
@@ -220,21 +263,30 @@ export default {
 			}
 		},
 		async doSave() {
-			const title = this.title
-			const body = this.body
-			this.dirty = false
 			this.status = 'saving'
 			this.errorText = ''
 			try {
 				await this.keepOldVersion()
-				const result = await api.updateNote(this.note.id, { baseUpdatedTime: this.base, title, body })
+				let merged = false
+				const result = await saveMerging(this.note.id, this.base, () => {
+					// What is typed from now on needs another save.
+					clearTimeout(this.saveTimer)
+					this.dirty = false
+					return { title: this.title, body: this.body }
+				}, (text, base) => {
+					merged = true
+					this.base = base
+					this.title = text.title
+					this.body = text.body
+					this.editor?.mergeText(text.body)
+				})
 				if (result.conflictId) {
 					// Changed in another Joplin app: our text is now a conflict copy, the other version stays.
 					this.$emit('conflict', { conflictId: result.conflictId, note: result.note })
 					return
 				}
-				this.base = result.note.baseUpdatedTime
-				if (!this.dirty) this.status = 'saved'
+				this.base = result.note
+				if (!this.dirty) this.status = merged ? 'merged' : 'saved'
 				this.$emit('saved', result.note)
 			} catch (e) {
 				this.dirty = true
@@ -364,6 +416,10 @@ export default {
 			await this.save()
 			return !this.dirty
 		},
+		/** Text that is only in this editor so far. */
+		hasUnsavedText() {
+			return this.dirty || !!this.saving
+		},
 		updatePreview(now = false) {
 			if (this.layout === 'editor') return
 			clearTimeout(this.previewTimer)
@@ -393,6 +449,7 @@ export default {
 .note-editor__status { display: inline-flex; align-items: center; gap: 4px; color: var(--color-text-maxcontrast); font-size: 13px; }
 .note-editor__status--error { color: var(--color-error-text, var(--color-error)); font-weight: bold; }
 .note-editor__layouts { display: flex; gap: 2px; }
+.note-editor__format { display: flex; gap: 2px; padding: 2px 12px; border-bottom: 1px solid var(--color-border); overflow-x: auto; flex-shrink: 0; }
 .note-editor__panes { flex: 1; display: flex; min-height: 0; }
 .note-editor__code { flex: 1; min-width: 0; min-height: 0; position: relative; }
 .note-editor__loading { margin-top: 40px; }

@@ -63,8 +63,9 @@ class EditControllerTest extends ControllerTestCase {
 	public function testCreateANoteReturnsItAndPassesTheValues(): void {
 		$this->writer->expects($this->once())->method('createNote')->with(self::USER, [
 			'parentId' => self::FOLDER, 'title' => 'Plan', 'body' => 'Text', 'isTodo' => true, 'todoDue' => 1234,
+			'tags' => ['work'], 'properties' => ['createdTime' => 5],
 		])->willReturn(['id' => self::NOTE, 'conflictId' => '']);
-		$response = $this->controller()->createNote(self::FOLDER, 'Plan', 'Text', true, 1234);
+		$response = $this->controller()->createNote(self::FOLDER, 'Plan', 'Text', true, 1234, ['work', ['x']], ['createdTime' => 5, 'author' => ['x']]);
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
 		$this->assertSame(['note' => ['id' => self::NOTE, 'title' => 'The note'], 'conflictId' => ''], $response->getData());
 		$this->assertNoStore($response);
@@ -72,7 +73,7 @@ class EditControllerTest extends ControllerTestCase {
 
 	public function testCreateANoteWithDefaults(): void {
 		$this->writer->expects($this->once())->method('createNote')->with(self::USER, [
-			'parentId' => self::FOLDER, 'title' => '', 'body' => '', 'isTodo' => false, 'todoDue' => 0,
+			'parentId' => self::FOLDER, 'title' => '', 'body' => '', 'isTodo' => false, 'todoDue' => 0, 'tags' => [], 'properties' => [],
 		])->willReturn(['id' => self::NOTE, 'conflictId' => '']);
 		$this->controller()->createNote(self::FOLDER);
 	}
@@ -119,6 +120,7 @@ class EditControllerTest extends ControllerTestCase {
 	public function testAConflictCopyIsReportedWithItsId(): void {
 		$this->writer->method('updateNote')->willReturn(['id' => self::NOTE, 'conflictId' => self::TAG]);
 		$data = $this->controller()->updateNote(self::NOTE, 5, 'x')->getData();
+		$this->assertArrayNotHasKey('changedElsewhere', $data);
 		$this->assertSame(self::TAG, $data['conflictId']);
 	}
 
@@ -331,5 +333,88 @@ class EditControllerTest extends ControllerTestCase {
 				$this->assertSame('[a-f0-9]{32}', $pattern, "$name/$key");
 			}
 		}
+	}
+
+	// ---------------------------------------------------------------- several notes, tags, trash
+
+	public function testSeveralNotesAreHandedToTheirChange(): void {
+		$this->writer->method('forEachNote')->willReturnCallback(function (string $uid, array $ids, callable $change) {
+			array_map($change, $ids);
+			return ['done' => $ids, 'failed' => []];
+		});
+		$this->writer->expects($this->exactly(2))->method('updateNote')->willReturnCallback(function ($uid, $id, array $changes, $base) {
+			$this->assertContains($changes, [['parentId' => self::FOLDER], ['deleted' => true]]);
+			$this->assertNull($base);
+			return ['id' => $id, 'conflictId' => ''];
+		});
+		$this->writer->expects($this->once())->method('restoreNote')->with(self::USER, self::NOTE);
+		$this->writer->expects($this->once())->method('deleteNotePermanently')->with(self::USER, self::NOTE);
+		$this->writer->expects($this->once())->method('addTag')->with(self::USER, self::NOTE, 'urgent');
+		$this->writer->expects($this->once())->method('removeTag')->with(self::USER, self::NOTE, self::TAG);
+		$this->writer->expects($this->once())->method('completeTodo')->with(self::USER, self::NOTE, true);
+		foreach (['move' => self::FOLDER, 'trash' => '', 'restore' => '', 'delete' => '', 'addTag' => 'urgent', 'removeTag' => self::TAG, 'complete' => '1'] as $action => $value) {
+			$response = $this->controller()->changeNotes([self::NOTE], $action, $value);
+			$this->assertSame(['done' => [self::NOTE], 'failed' => []], $response->getData());
+			$this->assertNoStore($response);
+		}
+	}
+
+	public function testUnknownActionsAndTooManyNotesAreRefused(): void {
+		$this->writer->expects($this->never())->method('forEachNote');
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $this->controller()->changeNotes([self::NOTE], 'explode')->getStatus());
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $this->controller()->changeNotes(array_fill(0, 101, self::NOTE), 'trash')->getStatus());
+	}
+
+	public function testTagsNotebooksAndTheTrash(): void {
+		$this->writer->expects($this->once())->method('renameTag')->with(self::USER, self::TAG, 'now');
+		$this->writer->expects($this->once())->method('deleteTag')->with(self::USER, self::TAG);
+		$this->writer->expects($this->once())->method('moveFolder')->with(self::USER, self::FOLDER, '');
+		$this->writer->expects($this->once())->method('emptyTrash')->with(self::USER, $this->greaterThan(0), '')->willReturn(['deleted' => 3, 'remaining' => 1]);
+		$this->assertSame(['id' => self::TAG], $this->controller()->renameTag(self::TAG, 'now')->getData());
+		$this->assertSame(['id' => self::TAG], $this->controller()->deleteTag(self::TAG)->getData());
+		$this->assertSame(['id' => self::FOLDER], $this->controller()->moveFolder(self::FOLDER, '')->getData());
+		$this->assertSame(['deleted' => 3, 'remaining' => 1], $this->controller()->emptyTrash()->getData());
+	}
+
+	public function testABrowserThatCanMergeGetsTheOtherVersion(): void {
+		$this->writer->expects($this->once())->method('updateNote')->with(self::USER, self::NOTE, ['body' => 'x'], 5, true)
+			->willReturn(['id' => self::NOTE, 'conflictId' => '', 'changedElsewhere' => true]);
+		$data = $this->controller()->updateNote(self::NOTE, 5, null, 'x', merge: true)->getData();
+		$this->assertTrue($data['changedElsewhere']);
+		$this->assertSame('The note', $data['note']['title']);
+	}
+
+	public function testImportedNotesAreCreatedWithTheirIds(): void {
+		$other = str_repeat('9', 32);
+		$this->writer->method('forEachNote')->willReturnCallback(function (string $uid, array $ids, callable $change) {
+			array_map($change, $ids);
+			return ['done' => $ids, 'failed' => []];
+		});
+		$created = [];
+		$this->writer->method('createNote')->willReturnCallback(function (string $uid, array $values) use (&$created, $other) {
+			$created[] = $values;
+			if ($values['id'] === $other) {
+				throw new WriteException('There is already a note with this id.', Http::STATUS_CONFLICT);
+			}
+			return ['id' => $values['id'], 'conflictId' => ''];
+		});
+		$response = $this->controller()->importNotes([
+			['id' => self::NOTE, 'parentId' => self::FOLDER, 'title' => 'A', 'body' => 'B', 'isTodo' => true, 'todoDue' => 5, 'tags' => ['x', 7], 'properties' => ['author' => 'Eve', 'bad' => []]],
+			['id' => $other, 'parentId' => self::FOLDER, 'title' => ['no text']],
+			['title' => 'without an id'],
+			'no note',
+		]);
+		$this->assertSame(['done' => [self::NOTE, $other], 'failed' => []], $response->getData(), 'one that was created by an earlier attempt is no error');
+		$this->assertSame([
+			['id' => self::NOTE, 'parentId' => self::FOLDER, 'title' => 'A', 'body' => 'B', 'isTodo' => true, 'todoDue' => 5, 'tags' => ['x'], 'properties' => ['author' => 'Eve']],
+			['id' => $other, 'parentId' => self::FOLDER, 'title' => '', 'body' => '', 'isTodo' => false, 'todoDue' => 0, 'tags' => [], 'properties' => []],
+		], $created);
+	}
+
+	public function testOtherErrorsOfAnImportedNoteAreReported(): void {
+		$this->writer->method('forEachNote')->willReturnCallback(fn (string $uid, array $ids, callable $change) => $change($ids[0]));
+		$this->writer->method('createNote')->willThrowException(new WriteException('Notebook not found.', 404));
+		$this->assertSame(404, $this->controller()->importNotes([['id' => self::NOTE]])->getStatus());
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $this->controller()->importNotes(array_fill(0, 101, ['id' => self::NOTE]))->getStatus());
 	}
 }

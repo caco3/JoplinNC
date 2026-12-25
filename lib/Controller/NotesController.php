@@ -8,14 +8,13 @@ namespace OCA\JoplinNC\Controller;
 
 use OCA\JoplinNC\AppInfo\Application;
 use OCA\JoplinNC\Db\ItemRepository;
-use OCA\JoplinNC\Service\ClientFactory;
+use OCA\JoplinNC\Service\AttachmentService;
 use OCA\JoplinNC\Service\CredentialStore;
 use OCA\JoplinNC\Service\E2eeService;
 use OCA\JoplinNC\Service\JoplinCryptoException;
 use OCA\JoplinNC\Service\ItemParser;
-use OCA\JoplinNC\Service\SyncTarget;
 use OCA\JoplinNC\Service\JoplinServerException;
-use OCA\JoplinNC\Service\ResourceCache;
+use OCA\JoplinNC\Service\SearchQuery;
 use OCA\JoplinNC\Service\SyncService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
@@ -26,6 +25,7 @@ use OCP\AppFramework\Http\DataDisplayResponse;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\Config\IUserConfig;
+use OCP\IDateTimeZone;
 use OCP\IRequest;
 use OCP\IUserSession;
 
@@ -39,7 +39,11 @@ class NotesController extends Controller {
 		'order' => '',
 		'showCompleted' => true,
 		'todosOnTop' => true,
+		'reminders' => false,
 	];
+
+	/** The longest note list a browser can ask for. */
+	private const MAX_NOTES = 20000;
 
 	/** Seconds a sync triggered from the browser may run before it returns. */
 	private const INTERACTIVE_SYNC_SECONDS = 20;
@@ -50,10 +54,10 @@ class NotesController extends Controller {
 		private ItemRepository $items,
 		private SyncService $sync,
 		private CredentialStore $credentials,
-		private ClientFactory $clients,
-		private ResourceCache $resourceCache,
+		private AttachmentService $attachments,
 		private IUserConfig $userConfig,
 		private E2eeService $e2ee,
+		private IDateTimeZone $timeZone,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -119,6 +123,7 @@ class NotesController extends Controller {
 	/**
 	 * @param string $folder notebook id ('' = all notes)
 	 * @param bool $sub include sub-notebooks
+	 * @param string $q words and search filters, see SearchQuery
 	 * @param string $view 'notes', 'trash' or 'conflicts'
 	 * @param string $sort 'updated', 'created' or 'title'
 	 * @param string $order 'asc', 'desc' or '' for the default of the sort field
@@ -133,21 +138,22 @@ class NotesController extends Controller {
 		if ($folder !== '') {
 			$folderIds = $sub ? $this->withSubFolders($userId, $folder) : [$folder];
 		}
+		$search = SearchQuery::parse(mb_substr($q, 0, 500), new \DateTimeImmutable('now', $this->timeZone->getTimeZone()));
 		$filter = [
 			'folderIds' => $folderIds,
 			'tagId' => $tag,
-			'query' => mb_substr($q, 0, 200),
+			'search' => $search,
 			'view' => in_array($view, ['notes', 'trash', 'conflicts'], true) ? $view : 'notes',
 			'sort' => in_array($sort, ['updated', 'created', 'title'], true) ? $sort : 'updated',
-			'showCompleted' => $completed,
+			'showCompleted' => $completed || $search->has('iscompleted'),
 			'todosOnTop' => $todosOnTop,
 		];
 		if ($order === 'asc' || $order === 'desc') {
 			$filter['desc'] = $order === 'desc';
 		}
-		$limit = max(1, min(1000, (int)$this->request->getParam('limit', 1000)));
+		$limit = max(1, min(self::MAX_NOTES, (int)$this->request->getParam('limit', 1000)));
 		$notes = $this->items->notes($userId, $filter, $limit, $truncated);
-		return $this->json(['notes' => $notes, 'truncated' => $truncated]);
+		return $this->json(['notes' => $notes, 'truncated' => $truncated, 'words' => $search->words()]);
 	}
 
 	#[NoAdminRequired]
@@ -178,29 +184,17 @@ class NotesController extends Controller {
 			return new JSONResponse(['error' => 'Attachment not found'], Http::STATUS_NOT_FOUND);
 		}
 
-		$content = $this->resourceCache->get($userId, $id);
+		try {
+			$content = $this->attachments->content($userId, $row);
+		} catch (JoplinServerException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_GATEWAY);
+		} catch (JoplinCryptoException $e) {
+			return new JSONResponse(['error' => 'This attachment is encrypted. Unlock your notes first.'], Http::STATUS_LOCKED);
+		}
 		if ($content === null) {
-			try {
-				$client = $this->clients->forUser($userId);
-				$content = $this->clients->withRetry($userId, $client, fn (SyncTarget $c) => $c->getItemContent('.resource/' . $id));
-			} catch (JoplinServerException $e) {
-				return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_GATEWAY);
-			}
-			if ($content === null) {
-				return new JSONResponse(['error' => 'Attachment content not found on Joplin Server'], Http::STATUS_NOT_FOUND);
-			}
-			$this->resourceCache->put($userId, $id, $content);
+			return new JSONResponse(['error' => 'Attachment content not found on Joplin Server'], Http::STATUS_NOT_FOUND);
 		}
-
 		$meta = $this->items->meta($row);
-		if (!empty($meta['encryption_blob_encrypted'])) {
-			// The cache keeps the blob as stored on the sync target, i.e. encrypted.
-			try {
-				$content = $this->e2ee->decryptFile($userId, $content);
-			} catch (JoplinCryptoException $e) {
-				return new JSONResponse(['error' => 'This attachment is encrypted. Unlock your notes first.'], Http::STATUS_LOCKED);
-			}
-		}
 		$mime = $this->items->field($row, 'mime') ?: 'application/octet-stream';
 		$name = $this->downloadName($this->items->field($row, 'title'), (string)$row['file_extension'] ?: (string)($meta['file_extension'] ?? ''), $id);
 		// Only show inline what browsers can display safely; everything else is downloaded.

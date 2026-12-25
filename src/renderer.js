@@ -48,6 +48,22 @@ export function nextcloudTheme() {
 	}
 }
 
+/** Black on white, whatever the theme of the user is. */
+export const printTheme = () => ({
+	appearance: 'light',
+	color: '#000000',
+	backgroundColor: '#ffffff',
+	colorFaded: '#555555',
+	urlColor: '#00578a',
+	codeColor: '#000000',
+	codeBackgroundColor: '#f3f3f3',
+	codeBorderColor: '#cccccc',
+	tableBackgroundColor: '#ffffff',
+	oddBackgroundColor: '#f6f6f6',
+	fontFamily: 'sans-serif',
+	noteViewerFontSize: 14,
+})
+
 function isDark(color) {
 	const m = color.match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i)
 	if (!m) return false

@@ -6,6 +6,7 @@ const api = {
 	state: vi.fn(), folders: vi.fn(), notes: vi.fn(), note: vi.fn(), sync: vi.fn(), lock: vi.fn(), saveSettings: vi.fn(),
 	createNote: vi.fn(), updateNote: vi.fn(), trashNote: vi.fn(), restoreNote: vi.fn(), deleteNote: vi.fn(),
 	addTag: vi.fn(), removeTag: vi.fn(), createFolder: vi.fn(), renameFolder: vi.fn(), trashFolder: vi.fn(), restoreFolder: vi.fn(),
+	moveFolder: vi.fn(), changeNotes: vi.fn(), renameTag: vi.fn(), deleteTag: vi.fn(), emptyTrash: vi.fn(),
 }
 vi.mock('../../../src/api.js', () => ({ api, resourceUrl: (id) => '/res/' + id }))
 
@@ -92,6 +93,15 @@ describe('App', () => {
 			expect(api.sync).not.toHaveBeenCalled()
 			expect(wrapper.vm.syncStatusText).toBe('Not connected')
 			expect(wrapper.vm.syncError).toBe('')
+		})
+
+		it('keeps no titles in the page when a sync finds the notes locked', async () => {
+			const wrapper = await start()
+			expect(wrapper.vm.folders).not.toEqual([])
+			wrapper.vm.templates = [{ id: N1, title: 'Secret plan' }]
+			api.sync.mockResolvedValue(syncDone({ e2ee: { enabled: true, unlocked: false } }))
+			await wrapper.vm.sync()
+			for (const list of ['folders', 'tags', 'allTags', 'templates', 'trashedFolders', 'notes']) expect(wrapper.vm[list], list).toEqual([])
 		})
 
 		it('shows the unlock view for locked notes and loads nothing', async () => {
@@ -218,6 +228,31 @@ describe('App', () => {
 			expect(wrapper.vm.loadingNotes).toBe(false)
 		})
 
+		it('loads more notes on demand, and starts over with another list', async () => {
+			const wrapper = await start()
+			const limit = () => api.notes.mock.lastCall[0].limit
+			expect(limit()).toBe(1000)
+			await wrapper.vm.loadMoreNotes()
+			expect(limit()).toBe(2000)
+			await wrapper.vm.loadNotes()
+			expect(limit(), 'kept when a sync reloads the list').toBe(2000)
+			wrapper.vm.select({ kind: 'trash', id: '' })
+			expect(limit()).toBe(1000)
+		})
+
+		it('marks the words of a search as the server understood it, keeping them when nothing changed', async () => {
+			const wrapper = await start()
+			api.notes.mockResolvedValue({ notes, truncated: false, words: ['hut', 'a b'] })
+			await wrapper.vm.loadNotes()
+			const words = wrapper.vm.searchWords
+			expect(words).toEqual(['hut', 'a b'])
+			await wrapper.vm.loadNotes()
+			expect(wrapper.vm.searchWords).toBe(words)
+			api.notes.mockResolvedValue({ notes, truncated: false, words: [] })
+			await wrapper.vm.loadNotes()
+			expect(wrapper.vm.searchWords).toEqual([])
+		})
+
 		it('has the right heading', async () => {
 			const wrapper = await start()
 			const heading = (selection, query = '') => {
@@ -298,7 +333,7 @@ describe('App', () => {
 			api.createFolder.mockResolvedValue({ id: F3 })
 			const wrapper = await start()
 			await wrapper.vm.createFolder('  New ')
-			expect(api.createFolder).toHaveBeenCalledWith('New')
+			expect(api.createFolder).toHaveBeenCalledWith('New', '')
 			expect(wrapper.vm.selection).toEqual({ kind: 'folder', id: F3 })
 			expect(wrapper.vm.creatingFolder).toBe(false)
 		})
@@ -518,6 +553,73 @@ describe('App', () => {
 			expect(wrapper.vm.selectedNoteId).toBe(N2)
 		})
 
+		it('makes notes from templates', async () => {
+			api.folders.mockResolvedValue({ folders, tags: [{ id: T1, title: 'Template', noteCount: 1 }], allTags: [], trashedFolders: [] })
+			api.notes.mockImplementation(async ({ tag }) => ({ notes: tag ? [notes[1]] : notes }))
+			const wrapper = await start()
+			expect(list(wrapper).props('templates')).toEqual([notes[1]])
+			api.note.mockResolvedValueOnce({ note: { id: N2, title: 'x', body: '---\ntemplate_title: Meeting\ntemplate_tags: work\n---\nAgenda', isTodo: false } })
+			api.createNote.mockResolvedValue({ note: { id: N1 } })
+			list(wrapper).vm.$emit('create-from', N2)
+			await flushPromises()
+			expect(api.createNote).toHaveBeenCalledWith({ title: 'Meeting', body: 'Agenda', tags: ['work'], parentId: F1, isTodo: false })
+			expect(wrapper.vm.selectedNoteId).toBe(N1)
+			expect(wrapper.vm.editing).toBe(true)
+		})
+
+		it('has no templates without the tag, and survives when they cannot be loaded', async () => {
+			const wrapper = await start()
+			expect(wrapper.vm.templates).toEqual([])
+			vi.spyOn(console, 'warn').mockImplementation(() => {})
+			wrapper.vm.tags = [{ id: T1, title: 'template' }]
+			api.notes.mockRejectedValueOnce(new Error('boom'))
+			await wrapper.vm.loadTemplates()
+			expect(wrapper.vm.folders).toHaveLength(3)
+		})
+
+		it('exports a note, several notes, a notebook or everything', async () => {
+			const wrapper = await start(connected(), '#/all/note/' + N1)
+			view(wrapper).vm.$emit('export')
+			await flushPromises()
+			expect(wrapper.vm.exporting).toEqual({ text: 'The note "First"', file: 'First', what: { notes: [N1] } })
+			list(wrapper).vm.$emit('batch', 'export', [N1, N2])
+			await flushPromises()
+			expect(wrapper.vm.exporting).toEqual({ text: '2 notes', file: 'Joplin', what: { notes: [N1, N2] } })
+			wrapper.findComponent({ name: 'FolderItem' }).vm.$emit('export', F1)
+			expect(wrapper.vm.exporting).toEqual({ text: 'The notebook "Work" with everything in it', file: 'Work', what: { folder: F1 } })
+			wrapper.findComponent({ name: 'SettingsDialog' }).vm.$emit('export')
+			expect(wrapper.vm.exporting).toEqual({ text: 'All notebooks and notes', file: 'Joplin', what: {} })
+			await flushPromises()
+			wrapper.findComponent({ name: 'ExportDialog' }).vm.$emit('close')
+			await flushPromises()
+			expect(wrapper.findComponent({ name: 'ExportDialog' }).exists()).toBe(false)
+		})
+
+		it('shows the notebook that was imported', async () => {
+			const wrapper = await start()
+			wrapper.findComponent({ name: 'SettingsDialog' }).vm.$emit('import')
+			await flushPromises()
+			const dialog = wrapper.findComponent({ name: 'ImportDialog' })
+			expect(dialog.props('notebooks').map((folder) => folder.id)).toEqual([F1, F2, F3])
+			dialog.vm.$emit('done', F3)
+			await flushPromises()
+			expect(wrapper.vm.selection).toEqual({ kind: 'folder', id: F3 })
+			expect(wrapper.findComponent({ name: 'ImportDialog' }).exists()).toBe(true)
+			dialog.vm.$emit('close')
+			await flushPromises()
+			expect(wrapper.findComponent({ name: 'ImportDialog' }).exists()).toBe(false)
+		})
+
+		it('duplicates a note with its tags', async () => {
+			const wrapper = await withNote()
+			wrapper.vm.note = { id: N1, title: 'List', body: 'text', parentId: F3, isTodo: true, todoDue: 7, tags: [{ id: T1, title: 'urgent' }], markupLanguage: 1 }
+			api.createNote.mockResolvedValue({ note: { id: N2 } })
+			view(wrapper).vm.$emit('duplicate')
+			await flushPromises()
+			expect(api.createNote).toHaveBeenCalledWith({ title: 'List (copy)', body: 'text', parentId: F3, isTodo: true, todoDue: 7, tags: ['urgent'], properties: { markupLanguage: 1 } })
+			expect(wrapper.vm.selectedNoteId).toBe(N2)
+		})
+
 		it('creates nothing without a target notebook', async () => {
 			const wrapper = await start()
 			wrapper.vm.selection = { kind: 'trash', id: '' }
@@ -531,7 +633,7 @@ describe('App', () => {
 			api.folders.mockClear()
 			view(wrapper).vm.$emit('update', { title: 'Changed' })
 			await flushPromises()
-			expect(api.updateNote).toHaveBeenCalledWith(N1, { title: 'Changed' })
+			expect(api.updateNote).toHaveBeenCalledWith(N1, expect.objectContaining({ title: 'Changed' }))
 			expect(wrapper.vm.note.title).toBe('Changed')
 			expect(api.folders).toHaveBeenCalled()
 			expect(wrapper.vm.busy).toBe(false)
@@ -556,6 +658,24 @@ describe('App', () => {
 			expect(api.updateNote).toHaveBeenCalledTimes(1)
 			release({ note: { id: N1, title: 'a' } })
 			await first
+		})
+
+		it('merges a ticked checkbox with a change made elsewhere', async () => {
+			const wrapper = await withNote()
+			wrapper.vm.note = { id: N1, title: 'List', body: '- [ ] a\n- [ ] b\n- [ ] c', baseUpdatedTime: 1 }
+			api.updateNote.mockResolvedValueOnce({ changedElsewhere: true, note: { id: N1, title: 'List', body: '- [ ] a\n- [ ] b\n- [ ] C', baseUpdatedTime: 9 } })
+				.mockResolvedValueOnce({ note: { id: N1, title: 'Merged' } })
+			await wrapper.vm.updateNote({ body: '- [x] a\n- [ ] b\n- [ ] c', baseUpdatedTime: 1 })
+			expect(api.updateNote).toHaveBeenLastCalledWith(N1, { title: 'List', body: '- [x] a\n- [ ] b\n- [ ] C', baseUpdatedTime: 9, merge: true })
+			expect(wrapper.vm.note.title).toBe('Merged')
+		})
+
+		it('does not merge a text that comes from an older version of the note', async () => {
+			const wrapper = await withNote()
+			wrapper.vm.note = { id: N1, title: 'List', body: 'new', baseUpdatedTime: 2 }
+			api.updateNote.mockResolvedValue({ note: { id: N1 } })
+			await wrapper.vm.updateNote({ body: 'x', baseUpdatedTime: 1 })
+			expect(api.updateNote).toHaveBeenLastCalledWith(N1, { body: 'x', baseUpdatedTime: 1 })
 		})
 
 		it('shows the other version after a conflict, and leaves the editor', async () => {
@@ -597,11 +717,11 @@ describe('App', () => {
 			expect(wrapper.vm.note.id).toBe(N1)
 		})
 
-		it('says when the note was deleted elsewhere', async () => {
+		it('says when the note was deleted elsewhere and keeps the editor with its text', async () => {
 			const wrapper = await withNote()
 			wrapper.vm.editing = true
 			wrapper.vm.onDeletedElsewhere()
-			expect(wrapper.vm.editing).toBe(false)
+			expect(wrapper.vm.editing).toBe(true)
 			expect(wrapper.vm.message.text).toContain('deleted in another Joplin app')
 		})
 
@@ -712,6 +832,119 @@ describe('App', () => {
 			wrapper.vm.showConnection = false
 			await wrapper.findAll('.sync-footer__buttons button').find((b) => b.text().includes('Settings')).trigger('click')
 			expect(wrapper.vm.showConnection).toBe(true)
+		})
+	})
+
+	describe('organising', () => {
+		const ids = (count) => Array.from({ length: count }, (_, i) => String(i).padStart(32, '0'))
+		beforeEach(() => {
+			api.changeNotes.mockImplementation(async (some) => ({ done: some, failed: [] }))
+			vi.spyOn(window, 'confirm').mockReturnValue(true)
+		})
+
+		it('creates a notebook inside another one', async () => {
+			api.createFolder.mockResolvedValue({ id: F2 })
+			const wrapper = await start()
+			wrapper.findComponent({ name: 'FolderItem' }).vm.$emit('create', F1)
+			await flushPromises()
+			wrapper.findComponent({ name: 'PromptDialog' }).vm.$emit('submit', 'Plans')
+			await flushPromises()
+			expect(api.createFolder).toHaveBeenCalledWith('Plans', F1)
+			expect(wrapper.vm.selection).toEqual({ kind: 'folder', id: F2 })
+		})
+
+		it('moves a notebook, but not into itself or below', async () => {
+			const wrapper = await start()
+			wrapper.findComponent({ name: 'FolderItem' }).vm.$emit('move', F1)
+			await flushPromises()
+			expect(wrapper.vm.moveOptions.map((o) => o.id)).toEqual(['', F3])
+			expect(wrapper.vm.moveTarget.id).toBe('')
+			wrapper.vm.moveTarget = wrapper.vm.moveOptions[1]
+			await wrapper.vm.move()
+			expect(api.moveFolder).toHaveBeenCalledWith(F1, F3)
+			expect(list(wrapper).props('message')).toEqual({ type: 'success', text: 'The notebook was moved.' })
+		})
+
+		it('changes many notes in portions and says how many', async () => {
+			const wrapper = await start()
+			list(wrapper).vm.$emit('batch', 'trash', ids(45))
+			await flushPromises()
+			expect(api.changeNotes.mock.calls.map(([some, action]) => [some.length, action])).toEqual([[20, 'trash'], [20, 'trash'], [5, 'trash']])
+			expect(list(wrapper).props('message').text).toBe('45 notes were changed.')
+			expect(list(wrapper).props('progress')).toBe('')
+		})
+
+		it('says why some notes were not changed and goes on with the others', async () => {
+			api.changeNotes.mockImplementationOnce(async (some) => ({ done: some.slice(1), failed: [{ id: some[0], error: 'This note is locked.' }] }))
+			const wrapper = await start()
+			list(wrapper).vm.$emit('batch', 'complete', ids(30))
+			await flushPromises()
+			expect(api.changeNotes).toHaveBeenCalledTimes(2)
+			expect(api.changeNotes.mock.calls[0][2]).toBe('1')
+			expect(list(wrapper).props('message')).toEqual({ type: 'error', text: '29 of 30 notes were changed. This note is locked.' })
+		})
+
+		it('stops when the sync target fails', async () => {
+			api.changeNotes.mockImplementationOnce(async (some) => ({ done: some.slice(0, 3), failed: [{ id: some[3], error: 'No answer' }] }))
+			const wrapper = await start()
+			list(wrapper).vm.$emit('batch', 'trash', ids(30))
+			await flushPromises()
+			expect(api.changeNotes).toHaveBeenCalledTimes(1)
+			expect(list(wrapper).props('message').text).toBe('3 of 30 notes were changed. No answer')
+		})
+
+		it('asks before deleting for good and closes the deleted note', async () => {
+			window.confirm.mockReturnValueOnce(false)
+			const wrapper = await start(connected(), '#/trash/note/' + N1)
+			list(wrapper).vm.$emit('batch', 'delete', [N1])
+			await flushPromises()
+			expect(api.changeNotes).not.toHaveBeenCalled()
+			api.note.mockRejectedValue(Object.assign(new Error('Note not found'), { status: 404 }))
+			list(wrapper).vm.$emit('batch', 'delete', [N1])
+			await flushPromises()
+			expect(api.changeNotes).toHaveBeenCalledWith([N1], 'delete', '')
+			expect(view(wrapper).props('note')).toBe(null)
+			expect(window.location.hash).toBe('#/trash')
+		})
+
+		it('moves and tags the selected notes', async () => {
+			const wrapper = await start()
+			list(wrapper).vm.$emit('batch', 'move', [N1, N2])
+			await flushPromises()
+			wrapper.vm.moveTarget = { id: F2 }
+			await wrapper.vm.move()
+			expect(api.changeNotes).toHaveBeenCalledWith([N1, N2], 'move', F2)
+			list(wrapper).vm.$emit('batch', 'addTag', [N1])
+			await flushPromises()
+			wrapper.findComponent({ name: 'PromptDialog' }).vm.$emit('submit', 'later')
+			await flushPromises()
+			expect(api.changeNotes).toHaveBeenCalledWith([N1], 'addTag', 'later')
+		})
+
+		it('empties the trash in as many rounds as the server needs', async () => {
+			api.emptyTrash.mockResolvedValueOnce({ deleted: 9, remaining: 5 }).mockResolvedValueOnce({ deleted: 5, remaining: 0 })
+			const wrapper = await start(connected(), '#/trash')
+			list(wrapper).vm.$emit('empty-trash')
+			await flushPromises()
+			expect(api.emptyTrash.mock.calls).toEqual([[''], ['']])
+		})
+
+		it('does not go on for ever when nothing can be deleted', async () => {
+			api.emptyTrash.mockResolvedValue({ deleted: 0, remaining: 5 })
+			const wrapper = await start(connected(), '#/trash')
+			list(wrapper).vm.$emit('empty-trash')
+			await flushPromises()
+			expect(api.emptyTrash).toHaveBeenCalledTimes(2)
+		})
+
+		it('renames and deletes tags; the view of a deleted tag is left', async () => {
+			api.deleteTag.mockResolvedValue({ id: T1 })
+			const wrapper = await start(connected(), '#/tag/' + T1)
+			await wrapper.vm.renameTag(T1, ' now ')
+			expect(api.renameTag).toHaveBeenCalledWith(T1, 'now')
+			await wrapper.vm.deleteTag({ id: T1, title: 'now' })
+			expect(api.deleteTag).toHaveBeenCalledWith(T1)
+			expect(wrapper.vm.selection.kind).toBe('all')
 		})
 	})
 })

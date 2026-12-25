@@ -3,7 +3,9 @@
 // run.mjs inside a scenario while it is connected. The draw.io editor is replaced by a small
 // fake that speaks the same postMessage protocol; failures of the server are simulated by
 // answering single requests in the browser.
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import puppeteer from 'puppeteer-core'
 
 const FAKE_DRAWIO = 'https://drawio.test/'
@@ -209,6 +211,62 @@ export async function browserChecks({ check, nc, user, password, occ, folderId, 
 		check('browser: preview keeps its scroll position while typing', Math.abs(kept - 800) < 50, String(kept))
 		await clickText('.note-editor button', 'Done')
 		await sleep(1500)
+
+		// Printing: only the note, from a frame of its own (headless browsers show no dialog)
+		await go(`#/all/note/${noteId}`)
+		await rendered()
+		await clickText('.note-view__titlebar button', 'Note actions')
+		await clickText('button', 'Print or save as PDF')
+		const printed = await page.waitForFunction(() => {
+			const doc = document.querySelector('iframe[sandbox="allow-same-origin allow-modals"]')?.contentDocument
+			return doc?.querySelector('h1.joplinnc-title') && doc.images[0]?.complete ? { title: doc.title, image: doc.images[0].naturalWidth, end: doc.body.textContent.includes('Target heading') } : null
+		}, { timeout: 15000 }).then((handle) => handle.jsonValue()).catch((e) => ({ error: e.message }))
+		check('browser: the note is laid out for printing', printed.title === 'Browser test note' && printed.image > 0 && printed.end, JSON.stringify(printed))
+
+		// Two versions of a note: changes in different lines are merged in the open editor
+		const shared = (await api('POST', '/api/notes', { parentId: folderId, title: 'Edited twice', body: 'first\nsecond\nthird' })).note
+		await go(`#/all/note/${shared.id}`)
+		await openEditor()
+		await page.click('.cm-content .cm-line')
+		await page.keyboard.press('Home')
+		await api('PUT', '/api/notes/' + shared.id, { baseUpdatedTime: shared.baseUpdatedTime, body: 'first\nsecond\nthird, changed elsewhere' })
+		await page.keyboard.type('my ')
+		await page.waitForFunction(() => document.querySelector('.note-editor__status')?.textContent.includes('changes from another'), { timeout: 15000 }).catch(() => {})
+		await page.keyboard.type('own ')
+		const twice = await page.$$eval('.cm-content .cm-line', (lines) => lines.map((l) => l.textContent).join('|'))
+		check('browser: a change made elsewhere is merged into the open editor, the cursor stays', twice === 'my own first|second|third, changed elsewhere', twice)
+		await clickText('.note-editor button', 'Done')
+		// The editor closes once everything is saved.
+		await page.waitForFunction(() => !document.querySelector('.note-editor'), { timeout: 20000 }).catch(() => {})
+		const savedTwice = (await api('GET', '/api/notes/' + shared.id)).note?.body
+		check('browser: both changes are saved', savedTwice === 'my own first\nsecond\nthird, changed elsewhere', savedTwice)
+
+		// Import of a ZIP file: made by an export of JoplinNC, chosen in the dialog like a user does
+		await go()
+		const archive = join(mkdtempSync(join(tmpdir(), 'joplinnc-')), 'Holiday.zip')
+		const zip = await page.evaluate(async (note) => {
+			const response = await fetch(OC.generateUrl('/apps/joplinnc/api/export'), {
+				method: 'POST',
+				headers: { requesttoken: OC.requestToken, 'Content-Type': 'application/json' },
+				body: JSON.stringify({ format: 'md', notes: [note] }),
+			})
+			return [...new Uint8Array(await response.arrayBuffer())]
+		}, noteId)
+		writeFileSync(archive, Buffer.from(zip))
+		await clickText('#app-navigation-vue button, .app-navigation button', 'Settings')
+		await sleep(1000)
+		await clickText('#settings-section_joplinnc-files button', 'Import')
+		await sleep(1000)
+		await (await page.$('[role="dialog"] input[type="file"]')).uploadFile(archive)
+		await page.waitForFunction(() => document.body.textContent.includes('Found: 1 note'), { timeout: 10000 }).catch(() => {})
+		await clickText('[role="dialog"] button', 'Import')
+		await page.waitForFunction(() => document.body.textContent.includes('Imported: 1 note'), { timeout: 30000 }).catch(() => {})
+		const holiday = (await api('GET', '/api/folders')).folders.find((folder) => folder.title === 'Holiday')
+		const copy = (await api('GET', '/api/notes?folder=' + holiday?.id)).notes?.[0]
+		const [before, after] = [(await api('GET', '/api/notes/' + noteId)).note, copy && (await api('GET', '/api/notes/' + copy.id)).note]
+		const attachment = /:\/([0-9a-f]{32})/.exec(after?.body)?.[1]
+		check('browser: an exported note is imported again, with its attachment', after?.title === before.title && attachment && !before.body.includes(attachment)
+		&& after.body.replaceAll(/:\/[0-9a-f]{32}/g, '') === before.body.replaceAll(/:\/[0-9a-f]{32}/g, ''), `${await text()}`.slice(-300) + JSON.stringify(after))
 
 		// Only the first notes of a long list
 		const fakeNote = (i) => ({ id: String(i).repeat(32).slice(0, 32), parentId: folderId, title: 'Listed ' + i, excerpt: '', createdTime: 1, updatedTime: 1, userUpdatedTime: 1, isTodo: false, todoCompleted: 0, todoDue: 0, isConflict: false, deletedTime: 0 })

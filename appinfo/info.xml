@@ -53,6 +53,7 @@ Nicht mit dem Joplin-Projekt oder der Nextcloud GmbH verbunden. Mit Unterstützu
     </dependencies>
     <background-jobs>
         <job>OCA\JoplinNC\BackgroundJob\SyncJob</job>
+        <job>OCA\JoplinNC\BackgroundJob\ReminderJob</job>
     </background-jobs>
     <repair-steps>
         <uninstall>

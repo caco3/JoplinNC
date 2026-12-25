@@ -13,6 +13,8 @@ vi.mock('../../../src/drawio.js', async (importOriginal) => ({
 	loadDiagram: (...args) => drawio.loadDiagram(...args),
 	saveDiagram: (...args) => drawio.saveDiagram(...args),
 }))
+const printNote = vi.fn()
+vi.mock('../../../src/print.js', () => ({ printNote: (...args) => printNote(...args) }))
 vi.mock('../../../src/components/NoteEditor.vue', () => ({
 	default: defineComponent({ name: 'NoteEditor', props: ['note'], template: '<div class="editor-stub" />' }),
 }))
@@ -67,6 +69,15 @@ describe('NoteView', () => {
 	})
 
 	describe('states', () => {
+		it('says that a note is locked and offers no editing', async () => {
+			const { wrapper } = await show({ ...baseNote, body: '', isLocked: true })
+			expect(wrapper.text()).toContain('This note is locked')
+			expect(wrapper.text()).not.toContain('Edit')
+			const open = await show()
+			expect(open.wrapper.text()).toContain('Edit')
+			expect(open.wrapper.text()).not.toContain('This note is locked')
+		})
+
 		it('shows a spinner while the first note loads, an error, or "no note selected"', () => {
 			const loading = mount(NoteView, { props: { note: null, loading: true, saveChanges: vi.fn() } })
 			expect(loading.findComponent({ name: 'NcLoadingIcon' }).exists()).toBe(true)
@@ -76,6 +87,23 @@ describe('NoteView', () => {
 			const none = mount(NoteView, { props: { note: null, saveChanges: vi.fn() } })
 			expect(none.text()).toContain('No note selected')
 			;[loading, failed, none].forEach((w) => w.unmount())
+		})
+
+		it('does not change notes shared in clear while encryption is used', async () => {
+			const note = { ...baseNote, isSharedInClear: true }
+			const { wrapper } = await show(note, { encrypted: true })
+			expect(wrapper.text()).toContain('published or shared without encryption')
+			expect(wrapper.text()).not.toContain('Edit')
+			expect(wrapper.text()).not.toContain('Add tag')
+			// The menu offers neither changes nor what is meant for notes in the trash.
+			await wrapper.find('button[aria-label="Note actions"]').trigger('click')
+			await vi.waitFor(() => expect(document.body.textContent).toContain('Note history'))
+			for (const label of ['Move to', 'Convert to', 'Restore', 'Delete permanently']) {
+				expect(document.body.textContent).not.toContain(label)
+			}
+			const plain = await show(note)
+			expect(plain.wrapper.text()).toContain('Edit')
+			expect(plain.wrapper.text()).not.toContain('published or shared')
 		})
 
 		it('shows the editor while editing and renders nothing itself', async () => {
@@ -281,6 +309,18 @@ describe('NoteView', () => {
 			expect(wrapper.emitted('update')[1]).toEqual([{ todoDue: 0 }])
 		})
 
+		it('prints the note, and says so when that fails', async () => {
+			const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+			vi.spyOn(console, 'error').mockImplementation(() => {})
+			const { wrapper } = await show()
+			await wrapper.vm.print()
+			expect(printNote).toHaveBeenCalledWith(baseNote)
+			expect(alert).not.toHaveBeenCalled()
+			printNote.mockRejectedValueOnce(new Error('no printer'))
+			await wrapper.vm.print()
+			expect(alert).toHaveBeenCalledWith('The note could not be printed: no printer')
+		})
+
 		it('restores a version of the history with the base time, and closes the history', async () => {
 			const { wrapper } = await show()
 			wrapper.vm.showHistory = true
@@ -429,7 +469,7 @@ describe('NoteView', () => {
 		const text = '<p>The Quick brown fox, the quick one</p><pre class="joplin-source">quick</pre>'
 
 		it('marks every match, ignoring case and the source view', async () => {
-			const { wrapper } = await show(baseNote, { highlight: 'quick' })
+			const { wrapper } = await show(baseNote, { highlight: ['quick'] })
 			const doc = renderedDocument(wrapper, text)
 			const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
 			wrapper.vm.applyHighlight()
@@ -439,19 +479,19 @@ describe('NoteView', () => {
 		})
 
 		it('takes the words literally, not as a pattern', async () => {
-			const { wrapper } = await show(baseNote, { highlight: '.*' })
+			const { wrapper } = await show(baseNote, { highlight: ['.*'] })
 			const doc = renderedDocument(wrapper, '<p>a.* b</p><p>other</p>')
 			wrapper.vm.applyHighlight()
 			expect([...doc.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['.*'])
 		})
 
 		it('replaces earlier marks and removes them for an empty search', async () => {
-			const { wrapper } = await show(baseNote, { highlight: 'fox' })
+			const { wrapper } = await show(baseNote, { highlight: ['fox'] })
 			const doc = renderedDocument(wrapper, text)
 			wrapper.vm.applyHighlight()
 			wrapper.vm.applyHighlight()
 			expect(doc.querySelectorAll('mark')).toHaveLength(1)
-			await wrapper.setProps({ highlight: '' })
+			await wrapper.setProps({ highlight: [] })
 			wrapper.vm.applyHighlight()
 			expect(doc.querySelectorAll('mark')).toHaveLength(0)
 			expect(doc.getElementById('rendered-md').textContent).toContain('The Quick brown fox')
@@ -461,8 +501,8 @@ describe('NoteView', () => {
 			vi.useFakeTimers()
 			const { wrapper } = await show()
 			const apply = vi.spyOn(wrapper.vm, 'applyHighlight')
-			await wrapper.setProps({ highlight: 'a' })
-			await wrapper.setProps({ highlight: 'ab' })
+			await wrapper.setProps({ highlight: ['a'] })
+			await wrapper.setProps({ highlight: ['ab'] })
 			expect(apply).not.toHaveBeenCalled()
 			vi.advanceTimersByTime(300)
 			expect(apply).toHaveBeenCalledTimes(1)

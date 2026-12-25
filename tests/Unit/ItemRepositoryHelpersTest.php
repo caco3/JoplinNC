@@ -28,6 +28,11 @@ class ItemRepositoryHelpersTest extends TestCase {
 		$this->assertSame(' ' . self::A . ' ', ItemRepository::links('![image](:/' . self::A . ')'));
 	}
 
+	public function testLinksInHtml(): void {
+		$body = '<img src=":/' . self::A . '" width="300"/> <a class="x" href=\':/' . strtoupper(self::B) . '#part\'>x</a> <img data-src=":/' . str_repeat('c', 32) . '">';
+		$this->assertSame(' ' . self::A . ' ' . self::B . ' ', ItemRepository::links($body));
+	}
+
 	public function testExcerptIsPlainText(): void {
 		$body = "# Heading\n\nSome **bold** text with a [link](https://example.com) &amp; <b>HTML</b>.\n\n- item";
 		$this->assertSame('Heading Some bold text with a link & HTML . item', ItemRepository::excerpt($body));
