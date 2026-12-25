@@ -8,6 +8,7 @@ namespace OCA\JoplinNC\Db;
 
 use OCA\JoplinNC\Service\E2eeSession;
 use OCA\JoplinNC\Service\ItemParser;
+use OCA\JoplinNC\Service\SearchQuery;
 use OCP\DB\Exception as DbException;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
@@ -276,9 +277,9 @@ class ItemRepository {
 	/**
 	 * Note list.
 	 *
-	 * @param array{folderIds?: list<string>, tagId?: string, query?: string, view?: string,
+	 * @param array{folderIds?: list<string>, tagId?: string, query?: string, search?: SearchQuery, view?: string,
 	 *              sort?: string, desc?: bool, showCompleted?: bool, todosOnTop?: bool} $filter
-	 *   folderIds: restrict to these notebooks (empty = all); view: 'notes' (default),
+	 *   folderIds: restrict to these notebooks (empty = all); search: the query, already parsed; view: 'notes' (default),
 	 *   'trash' or 'conflicts'; sort: 'updated' (default), 'created' or 'title'.
 	 */
 	public function notes(string $userId, array $filter, int $limit = 1000, ?bool &$truncated = null): array {
@@ -288,18 +289,10 @@ class ItemRepository {
 		$view = $filter['view'] ?? 'notes';
 		$sort = $filter['sort'] ?? 'updated';
 		$desc = $filter['desc'] ?? ($sort !== 'title');
-		$words = array_values(array_filter(preg_split('/\s+/', trim($filter['query'] ?? '')) ?: [], fn ($w) => $w !== ''));
-		// Sealed (end-to-end encrypted) notes can only be searched after decrypting them.
-		$searchInPhp = $words !== [] && $this->hasSealed($userId);
-		$noteIds = null;
-		if ($tagId !== '') {
-			$noteIds = $this->noteIdsForTag($userId, $tagId);
-			if ($noteIds === []) {
-				return [];
-			}
-		}
+		$search = $filter['search'] ?? SearchQuery::parse((string)($filter['query'] ?? ''));
+		$words = $search->words();
 
-		$query = function (array $columns) use ($userId, $folderIds, $noteIds, $view, $filter, $words, $searchInPhp): IQueryBuilder {
+		$query = function (array $columns) use ($userId, $folderIds, $view, $filter): IQueryBuilder {
 			$qb = $this->db->getQueryBuilder();
 			$qb->select(...$columns)
 				->from(self::TABLE)
@@ -315,73 +308,64 @@ class ItemRepository {
 			if ($folderIds !== []) {
 				$qb->andWhere($qb->expr()->in('parent_id', $qb->createNamedParameter($folderIds, IQueryBuilder::PARAM_STR_ARRAY)));
 			}
-			if ($noteIds !== null) {
-				$qb->andWhere($qb->expr()->in('item_id', $qb->createNamedParameter($noteIds, IQueryBuilder::PARAM_STR_ARRAY)));
-			}
 			if (!($filter['showCompleted'] ?? true)) {
 				$qb->andWhere($qb->expr()->orX(
 					$qb->expr()->eq('is_todo', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)),
 					$qb->expr()->eq('todo_completed', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)),
 				));
 			}
-			foreach ($searchInPhp ? [] : $words as $word) {
-				$like = '%' . $this->db->escapeLikeParameter($this->enc($word)) . '%';
-				$qb->andWhere($qb->expr()->orX(
-					$qb->expr()->iLike('title', $qb->createNamedParameter($like)),
-					$qb->expr()->iLike('body', $qb->createNamedParameter($like)),
-				));
-			}
 			return $qb;
 		};
 
-		// The list shows excerpts; full bodies are only read to search sealed notes.
 		$columns = ['item_id', 'parent_id', 'title', 'excerpt', 'created_time', 'updated_time', 'user_updated_time', 'deleted_time', 'is_todo', 'todo_completed', 'todo_due', 'is_conflict', 'meta'];
-		if ($searchInPhp) {
-			$columns[] = 'body';
-		}
-		$order = null;
-		if ($sort === 'title' && !$searchInPhp) {
-			// Titles are compared in PHP (natural order, after decoding; sealed titles are
-			// ciphertext in SQL), so SQL cannot pick the first $limit: sort all titles first.
+		$timeColumn = $sort === 'created' ? 'created_time' : 'user_updated_time';
+		if ($sort === 'title' || $tagId !== '' || !$search->isEmpty()) {
+			// First find the notes and their order with as little data as possible, then read the first $limit.
+			// Titles are compared in PHP: natural order, after decoding; sealed titles are ciphertext in SQL.
+			$needed = ['item_id'];
+			$matches = $this->matcher($userId, $search, $needed);
+			$hasTag = $tagId === '' ? null : $this->idCheck($this->noteIdsForTags($userId, [$tagId]));
+			$qb = $query($sort === 'title' ? array_values(array_unique([...$needed, 'title'])) : $needed);
+			if ($sort !== 'title') {
+				$qb->orderBy($timeColumn, $desc ? 'DESC' : 'ASC');
+			}
 			$titles = [];
-			$r = $query(['item_id', 'title'])->executeQuery();
+			$r = $qb->executeQuery();
 			while ($row = $r->fetch()) {
-				$titles[(string)$row['item_id']] = $this->field($row, 'title');
+				if (($hasTag === null || $hasTag($row)) && $matches($row)) {
+					$titles[(string)$row['item_id']] = $sort === 'title' ? $this->field($row, 'title') : '';
+				}
 			}
 			$r->closeCursor();
-			uasort($titles, fn ($a, $b) => ($desc ? -1 : 1) * strnatcasecmp($a, $b));
-			$truncated = count($titles) > $limit;
-			$order = array_flip(array_slice(array_keys($titles), 0, $limit));
-			if ($order === []) {
-				return [];
+			if ($sort === 'title') {
+				uasort($titles, fn ($a, $b) => ($desc ? -1 : 1) * strnatcasecmp($a, $b));
 			}
-			$qb = $query($columns);
-			$qb->andWhere($qb->expr()->in('item_id', $qb->createNamedParameter(array_keys($order), IQueryBuilder::PARAM_STR_ARRAY)));
+			$truncated = count($titles) > $limit;
+			$found = array_slice(array_keys($titles), 0, $limit);
+			$rows = [];
+			foreach (array_chunk($found, 500) as $chunk) {
+				$qb = $query($columns);
+				$qb->andWhere($qb->expr()->in('item_id', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_STR_ARRAY)));
+				$byId = array_column($qb->executeQuery()->fetchAll(), null, 'item_id');
+				foreach ($chunk as $id) {
+					if (isset($byId[$id])) {
+						$rows[] = $byId[$id];
+					}
+				}
+			}
 		} else {
 			$qb = $query($columns);
-			$qb->orderBy($sort === 'created' ? 'created_time' : ($sort === 'title' ? 'title' : 'user_updated_time'), $desc ? 'DESC' : 'ASC');
-			if (!$searchInPhp) {
-				$qb->setMaxResults($limit + 1); // one more, to know whether there are more
-			}
+			$qb->orderBy($timeColumn, $desc ? 'DESC' : 'ASC');
+			$qb->setMaxResults($limit + 1); // one more, to know whether there are more
+			$rows = $qb->executeQuery()->fetchAll();
+			$truncated = count($rows) > $limit;
+			$rows = array_slice($rows, 0, $limit);
 		}
 
 		$notes = [];
 		$missing = [];
-		$r = $qb->executeQuery();
-		while ($row = $r->fetch()) {
+		foreach ($rows as $row) {
 			$title = $this->field($row, 'title');
-			if ($searchInPhp) {
-				$body = $this->field($row, 'body');
-				foreach ($words as $w) {
-					if (mb_stripos($title, $w) === false && mb_stripos($body, $w) === false) {
-						continue 2;
-					}
-				}
-			}
-			if (count($notes) >= $limit) {
-				$truncated = true;
-				break;
-			}
 			if ($row['excerpt'] === null) {
 				$missing[] = (string)$row['item_id'];
 			}
@@ -401,7 +385,6 @@ class ItemRepository {
 				'titleHits' => $this->countHits($title, $words),
 			];
 		}
-		$r->closeCursor();
 
 		if ($missing !== []) {
 			$filled = $this->backfill($userId, $missing);
@@ -411,11 +394,6 @@ class ItemRepository {
 				}
 			}
 			unset($n);
-		}
-		if ($order !== null) {
-			usort($notes, fn ($a, $b) => $order[$a['id']] <=> $order[$b['id']]);
-		} elseif ($sort === 'title') {
-			usort($notes, fn ($a, $b) => ($desc ? -1 : 1) * strnatcasecmp($a['title'], $b['title']));
 		}
 		// Stable re-ordering: uncompleted to-dos first, then search hits in the title.
 		$keys = [];
@@ -428,6 +406,177 @@ class ItemRepository {
 		}
 		usort($notes, fn ($a, $b) => $keys[$a['id']] <=> $keys[$b['id']]);
 		return $notes;
+	}
+
+	/**
+	 * The check whether a note matches a search. Text is searched by the database where it can read it,
+	 * everything else is compared in PHP.
+	 *
+	 * @param list<string> $columns extended by the columns the check needs
+	 * @return callable(array): bool
+	 */
+	private function matcher(string $userId, SearchQuery $search, array &$columns): callable {
+		$checks = $notebooks = [];
+		foreach ($search->terms as ['name' => $name, 'value' => $value, 'negated' => $negated]) {
+			$check = match ($name) {
+				'text', 'title', 'body' => $this->textCheck($userId, $name, (string)$value, $columns),
+				'tag' => $this->idCheck($this->noteIdsForTags($userId, $this->idsByField($userId, ItemParser::TYPE_TAG, 'title', (string)$value))),
+				'notebook' => $this->notebookCheck($userId, (string)$value, $columns),
+				'resource' => $this->linkCheck($userId, $this->idsByField($userId, ItemParser::TYPE_RESOURCE, 'mime', (string)$value), $columns),
+				'id' => fn (array $row) => SearchQuery::matches((string)$value, (string)$row['item_id'], true),
+				'type' => $this->rowCheck(['is_todo'], $columns, fn (array $row) => (bool)$row['is_todo'] === $value),
+				'iscompleted' => $this->rowCheck(['is_todo', 'todo_completed'], $columns,
+					fn (array $row) => (bool)$row['is_todo'] && ((int)$row['todo_completed'] !== 0) === $value),
+				// Negated means before that time, but still a to-do with a due date.
+				'due' => $this->rowCheck(['is_todo', 'todo_due'], $columns,
+					fn (array $row) => (bool)$row['is_todo'] && (int)$row['todo_due'] !== 0 && ((int)$row['todo_due'] >= $value) !== $negated),
+				'updated' => $this->rowCheck(['user_updated_time', 'updated_time'], $columns,
+					fn (array $row) => ((int)$row['user_updated_time'] ?: (int)$row['updated_time']) >= $value),
+				'created' => $this->rowCheck(['created_time', 'meta'], $columns,
+					fn (array $row) => ((int)($this->meta($row)['user_created_time'] ?? 0) ?: (int)$row['created_time']) >= $value),
+				'sourceurl' => $this->rowCheck(['meta'], $columns,
+					fn (array $row) => SearchQuery::matches((string)$value, (string)($this->meta($row)['source_url'] ?? ''), true)),
+				default => $this->rowCheck(['meta'], $columns, fn (array $row) => (float)($this->meta($row)[$name] ?? 0) >= $value),
+			};
+			if ($negated && $name !== 'due') {
+				$check = fn (array $row) => !$check($row);
+			}
+			if ($name === 'notebook') {
+				$notebooks[$negated ? 'out' : 'in'][] = $check;
+			} else {
+				$checks[] = $check;
+			}
+		}
+		$any = function (array $checks, array $row): bool {
+			foreach ($checks as $check) {
+				if ($check($row)) {
+					return true;
+				}
+			}
+			return false;
+		};
+		$all = function (array $checks, array $row): bool {
+			foreach ($checks as $check) {
+				if (!$check($row)) {
+					return false;
+				}
+			}
+			return true;
+		};
+		// Several notebooks: in one of them, whatever `any:` says about the other filters.
+		return fn (array $row) => (!isset($notebooks['in']) || $any($notebooks['in'], $row))
+			&& $all($notebooks['out'] ?? [], $row)
+			&& ($checks === [] || ($search->any ? $any($checks, $row) : $all($checks, $row)));
+	}
+
+	private function rowCheck(array $needs, array &$columns, callable $check): callable {
+		$columns = array_values(array_unique([...$columns, ...$needs]));
+		return $check;
+	}
+
+	/** @param list<string> $noteIds */
+	private function idCheck(array $noteIds): callable {
+		$ids = array_fill_keys($noteIds, true);
+		return fn (array $row) => isset($ids[$row['item_id']]);
+	}
+
+	/** Text in the title, the body or, for "text", also recognised by Joplin in an attachment. */
+	private function textCheck(string $userId, string $field, string $pattern, array &$columns): callable {
+		$fields = $field === 'text' ? ['title', 'body'] : [$field];
+		if ($this->hasSealed($userId)) {
+			// Sealed (end-to-end encrypted) notes can only be searched after decrypting them.
+			$inNote = $this->rowCheck($fields, $columns, function (array $row) use ($fields, $pattern) {
+				foreach ($fields as $column) {
+					if (SearchQuery::matches($pattern, $this->field($row, $column))) {
+						return true;
+					}
+				}
+				return false;
+			});
+		} else {
+			$like = '%' . implode('%', array_map(fn ($part) => $this->db->escapeLikeParameter($this->enc($part)), explode('*', $pattern))) . '%';
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('item_id')->from(self::TABLE)
+				->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+				->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_NOTE, IQueryBuilder::PARAM_INT)))
+				->andWhere($qb->expr()->orX(...array_map(fn ($column) => $qb->expr()->iLike($column, $qb->createNamedParameter($like)), $fields)));
+			$inNote = $this->idCheck(array_column($qb->executeQuery()->fetchAll(), 'item_id'));
+		}
+		$attachments = $field === 'text' ? $this->attachmentsWithText($userId, $pattern) : [];
+		if ($attachments === []) {
+			return $inNote;
+		}
+		$inAttachment = $this->linkCheck($userId, $attachments, $columns);
+		return fn (array $row) => $inNote($row) || $inAttachment($row);
+	}
+
+	/** @return list<string> ids of the attachments in which the Joplin desktop app recognised this text (OCR) */
+	private function attachmentsWithText(string $userId, string $pattern): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('item_id', 'meta')->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_RESOURCE, IQueryBuilder::PARAM_INT)));
+		if (!$this->hasSealed($userId)) {
+			$qb->andWhere($qb->expr()->like('meta', $qb->createNamedParameter('%"ocr\_text":"%')))
+				->andWhere($qb->expr()->notLike('meta', $qb->createNamedParameter('%"ocr\_text":""%')));
+		}
+		$ids = [];
+		$r = $qb->executeQuery();
+		while ($row = $r->fetch()) {
+			if (SearchQuery::matches($pattern, (string)($this->meta($row)['ocr_text'] ?? ''))) {
+				$ids[] = (string)$row['item_id'];
+			}
+		}
+		$r->closeCursor();
+		return $ids;
+	}
+
+	/** Notes that link to one of these items. */
+	private function linkCheck(string $userId, array $ids, array &$columns): callable {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('item_id')->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_NOTE, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->neq('e2ee', $qb->createNamedParameter(self::PENDING, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->isNull('links'));
+		$filled = $this->backfill($userId, array_column($qb->executeQuery()->fetchAll(), 'item_id'));
+		$ids = array_fill_keys($ids, true);
+		return $this->rowCheck(['links'], $columns, function (array $row) use ($ids, $filled) {
+			$links = $row['links'] === null ? ($filled[$row['item_id']]['links'] ?? '') : $this->field($row, 'links');
+			return array_intersect_key(array_flip(explode(' ', $links)), $ids) !== [];
+		});
+	}
+
+	/** Notes in the notebooks with this title, or in a notebook below them. */
+	private function notebookCheck(string $userId, string $pattern, array &$columns): callable {
+		$folders = [];
+		$parents = [];
+		foreach ($this->select($userId, ItemParser::TYPE_FOLDER, ['item_id', 'parent_id', 'title']) as $row) {
+			$parents[(string)$row['item_id']] = (string)$row['parent_id'];
+			if (SearchQuery::matches($pattern, $this->field($row, 'title'), true)) {
+				$folders[(string)$row['item_id']] = true;
+			}
+		}
+		do {
+			$size = count($folders);
+			foreach ($parents as $id => $parent) {
+				if (isset($folders[$parent])) {
+					$folders[$id] = true;
+				}
+			}
+		} while (count($folders) > $size);
+		return $this->rowCheck(['parent_id'], $columns, fn (array $row) => isset($folders[(string)$row['parent_id']]));
+	}
+
+	/** @return list<string> ids of the items whose column is like the pattern */
+	private function idsByField(string $userId, int $type, string $column, string $pattern): array {
+		$ids = [];
+		foreach ($this->select($userId, $type, ['item_id', $column]) as $row) {
+			if (SearchQuery::matches($pattern, $this->field($row, $column), true)) {
+				$ids[] = (string)$row['item_id'];
+			}
+		}
+		return $ids;
 	}
 
 	/** @return array{notes: int, trash: int, conflicts: int} */
@@ -563,7 +712,7 @@ class ItemRepository {
 	}
 
 	/**
-	 * Fills excerpt and links of notes stored before these columns existed (sealed ones only
+	 * Fills excerpt and links of notes for which a migration left them empty (sealed ones only
 	 * while unlocked, else just computed for this request).
 	 * @param list<string> $ids
 	 * @return array<string, array{excerpt: string, links: string}>
@@ -598,11 +747,13 @@ class ItemRepository {
 
 	/**
 	 * Ids of the notes and other items a note body links to, as " id1 id2 " (lower case).
-	 * Only real links: (:/id), (:/id#anchor) or (:/id "title"), not an id inside other text.
+	 * Only real links: (:/id), (:/id#anchor) or (:/id "title"), and in HTML src=":/id" or href=":/id"
+	 * (images with a size), not an id inside other text.
 	 */
 	public static function links(string $body): string {
 		preg_match_all('/\]\(\s*:\/([a-f0-9]{32})(?:#[^)\s]*)?\s*(?:"[^"]*")?\)/i', $body, $m);
-		$ids = array_values(array_unique(array_map('strtolower', $m[1])));
+		preg_match_all('/\s(?:src|href)\s*=\s*["\']?:\/([a-f0-9]{32})/i', $body, $html);
+		$ids = array_values(array_unique(array_map('strtolower', [...$m[1], ...$html[1]])));
 		return $ids === [] ? '' : ' ' . implode(' ', $ids) . ' ';
 	}
 
@@ -830,18 +981,16 @@ class ItemRepository {
 	}
 
 	/** @return list<string> */
-	private function noteIdsForTag(string $userId, string $tagId): array {
-		$qb = $this->db->getQueryBuilder();
-		$qb->select('note_id')->from(self::TABLE)
-			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
-			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_NOTE_TAG, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('tag_id', $qb->createNamedParameter($tagId)));
+	private function noteIdsForTags(string $userId, array $tagIds): array {
 		$ids = [];
-		$r = $qb->executeQuery();
-		while ($row = $r->fetch()) {
-			$ids[] = (string)$row['note_id'];
+		foreach (array_chunk($tagIds, 500) as $chunk) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('note_id')->from(self::TABLE)
+				->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+				->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_NOTE_TAG, IQueryBuilder::PARAM_INT)))
+				->andWhere($qb->expr()->in('tag_id', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_STR_ARRAY)));
+			$ids = array_merge($ids, array_column($qb->executeQuery()->fetchAll(), 'note_id'));
 		}
-		$r->closeCursor();
 		return $ids;
 	}
 

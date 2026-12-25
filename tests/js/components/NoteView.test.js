@@ -455,7 +455,7 @@ describe('NoteView', () => {
 		const text = '<p>The Quick brown fox, the quick one</p><pre class="joplin-source">quick</pre>'
 
 		it('marks every match, ignoring case and the source view', async () => {
-			const { wrapper } = await show(baseNote, { highlight: 'quick' })
+			const { wrapper } = await show(baseNote, { highlight: ['quick'] })
 			const doc = renderedDocument(wrapper, text)
 			const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
 			wrapper.vm.applyHighlight()
@@ -465,19 +465,19 @@ describe('NoteView', () => {
 		})
 
 		it('takes the words literally, not as a pattern', async () => {
-			const { wrapper } = await show(baseNote, { highlight: '.*' })
+			const { wrapper } = await show(baseNote, { highlight: ['.*'] })
 			const doc = renderedDocument(wrapper, '<p>a.* b</p><p>other</p>')
 			wrapper.vm.applyHighlight()
 			expect([...doc.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['.*'])
 		})
 
 		it('replaces earlier marks and removes them for an empty search', async () => {
-			const { wrapper } = await show(baseNote, { highlight: 'fox' })
+			const { wrapper } = await show(baseNote, { highlight: ['fox'] })
 			const doc = renderedDocument(wrapper, text)
 			wrapper.vm.applyHighlight()
 			wrapper.vm.applyHighlight()
 			expect(doc.querySelectorAll('mark')).toHaveLength(1)
-			await wrapper.setProps({ highlight: '' })
+			await wrapper.setProps({ highlight: [] })
 			wrapper.vm.applyHighlight()
 			expect(doc.querySelectorAll('mark')).toHaveLength(0)
 			expect(doc.getElementById('rendered-md').textContent).toContain('The Quick brown fox')
@@ -487,8 +487,8 @@ describe('NoteView', () => {
 			vi.useFakeTimers()
 			const { wrapper } = await show()
 			const apply = vi.spyOn(wrapper.vm, 'applyHighlight')
-			await wrapper.setProps({ highlight: 'a' })
-			await wrapper.setProps({ highlight: 'ab' })
+			await wrapper.setProps({ highlight: ['a'] })
+			await wrapper.setProps({ highlight: ['ab'] })
 			expect(apply).not.toHaveBeenCalled()
 			vi.advanceTimersByTime(300)
 			expect(apply).toHaveBeenCalledTimes(1)

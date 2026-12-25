@@ -335,6 +335,18 @@ async function run(target) {
 	const backlinksAfter = (await nc.get('/api/notes/' + newId)).note?.backlinks || []
 	check('backlink gone when the link is removed', unlinked.note && !backlinksAfter.some((b) => b.id === linker.note?.id), JSON.stringify(backlinksAfter))
 
+	// Search filters of the Joplin apps, on the real database
+	const found = async (q) => (await nc.get('/api/notes?sort=title&q=' + encodeURIComponent(q))).notes?.map((note) => note.title) ?? []
+	const everything = await found('')
+	const todos = await found('type:todo')
+	check('search: to-dos and other notes', todos.length > 0 && todos.length + (await found('type:note')).length === everything.length, todos.join(', '))
+	const tagged = await found('tag:fromnc')
+	const untagged = await found('-tag:from*')
+	check('search: tag, and without the tag', tagged.length > 0 && tagged.length + untagged.length === everything.length && !untagged.includes(tagged[0]), JSON.stringify([tagged, untagged]).slice(0, 200))
+	check('search: title and phrase', JSON.stringify(await found('title:"markdown basics"')) === '["Markdown basics"]' && (await found('title:"basics markdown"')).length === 0)
+	check('search: dates', (await found('updated:day-1')).length > 0 && (await found('created:year+1')).length === 0)
+	check('search: words to mark', JSON.stringify((await nc.get('/api/notes?q=' + encodeURIComponent('title:markdown "a b" -no'))).words) === '["markdown","a b"]')
+
 	// Note list: limit with "truncated", excerpts instead of bodies, title order
 	const limited = await nc.get('/api/notes?limit=2&sort=title')
 	const allByTitle = (await nc.get('/api/notes?sort=title')).notes || []

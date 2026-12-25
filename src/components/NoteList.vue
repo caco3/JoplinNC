@@ -203,7 +203,9 @@
 				<NcIconSvgWrapper :path="mdiNoteTextOutline" />
 			</template>
 		</NcEmptyContent>
-		<NcEmptyContent v-else-if="!notes.length" :name="query ? t('No notes found') : t('No notes')">
+		<NcEmptyContent v-else-if="!notes.length"
+			:name="query ? t('No notes found') : t('No notes')"
+			:description="query ? t('Filters work like in Joplin, for example: {examples}', { examples: 'tag:work notebook:Trips type:todo created:month-1 -title:draft' }) : ''">
 			<template #icon>
 				<NcIconSvgWrapper :path="mdiNoteTextOutline" />
 			</template>
@@ -243,7 +245,10 @@
 				</template>
 			</NcListItem>
 			<li v-if="truncated" class="note-list__more">
-				{{ t('Only the first {count} notes are shown. Search or pick a notebook to find the others.', { count: notes.length }) }}
+				{{ t('Only the first {count} notes are shown.', { count: notes.length }) }}
+				<NcButton :disabled="loading" @click="$emit('more')">
+					{{ t('Show more') }}
+				</NcButton>
 			</li>
 		</ul>
 	</div>
@@ -307,7 +312,7 @@ export default {
 		/** Result of the last change of several notes, a notebook or a tag: { type, text } */
 		message: { type: Object, default: null },
 	},
-	emits: ['select', 'update:query', 'update:settings', 'retry', 'connection', 'create', 'restore-folder',
+	emits: ['select', 'update:query', 'update:settings', 'more', 'retry', 'connection', 'create', 'restore-folder',
 		'delete-folder', 'empty-trash', 'batch'],
 	data() {
 		return {
@@ -424,6 +429,9 @@ export default {
 .note-list__error-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .note-list__items { overflow-y: auto; flex: 1; padding: 0 4px 8px; }
 .note-list__more { padding: 12px; color: var(--color-text-maxcontrast); text-align: center; }
+.note-list__more :deep(button) { margin: 8px auto 0; }
+/* Notes outside the view are not laid out, so that lists of thousands stay fast. */
+.note-list__items > li:not(.note-list__more) { content-visibility: auto; contain-intrinsic-size: auto 64px; }
 .note-list__loading { margin-top: 40px; }
 .note-list__trashed-folders { padding: 0 8px 8px 16px; border-bottom: 1px solid var(--color-border); margin-bottom: 4px; }
 .note-list__trashed-folders li { display: flex; align-items: center; gap: 8px; }

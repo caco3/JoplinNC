@@ -42,7 +42,7 @@ JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcl
 - English and German (informal and formal)
 - Notebook tree, note list and note side by side, like the Joplin desktop app (one pane on phones)
 - Notes rendered with Joplin's own renderer: Markdown, tables, code highlighting, math (KaTeX), checklists, images and attachments
-- Search across all notes, with matches highlighted in the note
+- Search across all notes, with matches highlighted in the note, the search filters of the Joplin apps (see [Searching](#searching)), and the text Joplin recognised in images and PDFs
 - Sorting, to-dos with due dates, tags, Conflicts and Trash views
 - Markdown editor (CodeMirror) with live preview; saves automatically
 - Create notes, to-dos, notebooks and sub-notebooks; rename notebooks and move them into others; tick checklist items in the rendered note
@@ -166,6 +166,25 @@ version in `appinfo/info.xml` differs from the installed one. If the browser upg
 ### Connecting
 
 Open JoplinNC and click *Settings* at the bottom of the navigation. Pick the sync target, enter its details and click *Connect*: the connection is tested first and stored only if it works. After the first sync only the password can be changed (for example after a password reset); another kind of sync target, address or account needs a disconnect first, so the notes of two sources are never mixed.
+
+### Searching
+
+Every word has to be in the title or the text of a note, or in the text the Joplin desktop app recognised in its attachments; also inside other words. The [filters of the Joplin apps](https://joplinapp.org/help/apps/search/) work too:
+
+| Filter | Finds |
+| --- | --- |
+| `"exact phrase"`, `-word` | the words in this order; notes without the word |
+| `title:word`, `body:word` | only in the title or the text |
+| `tag:work`, `tag:proj*`, `-tag:*` | notes with the tag, with a tag that begins with it, without any tag |
+| `notebook:Trips` | in this notebook and its sub-notebooks; several notebooks: in one of them |
+| `type:todo`, `type:note`, `iscompleted:0`, `iscompleted:1` | to-dos or other notes; open or completed to-dos |
+| `created:20261224`, `updated:202612`, `due:2027` | since that day, month or year; with `-` before it |
+| `created:day-1`, `updated:week-0`, `due:month+1` | since the start of yesterday, this week, next month |
+| `resource:image/*`, `resource:application/pdf` | notes with such an attachment |
+| `sourceurl:https://example.com/*`, `id:…`, `latitude:46`, `longitude:7`, `altitude:1000` | the properties of a note (coordinates: this value or higher) |
+| `any:1` | one of the words and filters is enough (the notebooks stay required) |
+
+A filter with an invalid value is searched as text.
 
 ### Admin settings
 

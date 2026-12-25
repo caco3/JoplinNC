@@ -10,6 +10,9 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 - Trash: empty it, or delete a single notebook in it for good
 - Select several notes (list options → Select notes, with Shift for a range) to move, tag, complete, trash, restore or delete them at once
 - A conflict copy that is moved to a notebook becomes a normal note, like in the Joplin apps
+- Search with the filters of the Joplin apps: `title:`, `body:`, `tag:`, `notebook:`, `type:`, `iscompleted:`, `created:`, `updated:`, `due:`, `resource:`, `sourceurl:`, `id:`, `latitude:` and so on, `-` to exclude, `any:1`, `"exact phrases"` and `*`
+- The search also finds notes by the text that the Joplin desktop app recognised in their images and PDFs (OCR)
+- Lists of more than 1000 notes: *Show more* loads the next ones
 
 ### Fixed
 - Text that could not be saved yet is no longer lost when you go back in the browser, open the same note again, create another note, enter a new password in the settings, a refresh fails, or the notes are locked meanwhile (session expired): the editor stays open, and after unlocking the text is saved.

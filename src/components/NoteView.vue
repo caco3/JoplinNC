@@ -313,7 +313,7 @@ export default {
 		folderTitle: { type: String, default: '' },
 		loading: { type: Boolean, default: false },
 		/** Search words to highlight in the note. */
-		highlight: { type: String, default: '' },
+		highlight: { type: Array, default: () => [] },
 		editing: { type: Boolean, default: false },
 		/** End-to-end encryption is used. */
 		encrypted: { type: Boolean, default: false },
@@ -501,7 +501,7 @@ export default {
 				mark.replaceWith(doc.createTextNode(mark.textContent))
 			}
 			root.normalize()
-			const words = this.highlight.trim().split(/\s+/).filter(Boolean)
+			const words = this.highlight
 				.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
 			if (!words.length) return
 			const re = new RegExp(words.join('|'), 'gi')

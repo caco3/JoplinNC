@@ -21,6 +21,7 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\DataDisplayResponse;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\Config\IUserConfig;
+use OCP\IDateTimeZone;
 use OCP\IRequest;
 use OCP\Security\ICrypto;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -94,7 +95,13 @@ class NotesControllerTest extends ControllerTestCase {
 	private function controller(): NotesController {
 		$request = $this->createMock(IRequest::class);
 		$request->method('getParam')->willReturnCallback(fn (string $key, $default = null) => $key === 'limit' && $this->limitParam !== null ? $this->limitParam : $default);
-		return new NotesController($request, $this->session(), $this->items, $this->sync, $this->credentials, $this->clients, $this->resourceCache, $this->userConfig, $this->e2ee);
+		return new NotesController($request, $this->session(), $this->items, $this->sync, $this->credentials, $this->clients, $this->resourceCache, $this->userConfig, $this->e2ee, $this->timeZone());
+	}
+
+	private function timeZone(): IDateTimeZone {
+		$timeZone = $this->createMock(IDateTimeZone::class);
+		$timeZone->method('getTimeZone')->willReturn(new \DateTimeZone('Asia/Tokyo'));
+		return $timeZone;
 	}
 
 	private function assertNoStore(JSONResponse $response): void {
@@ -199,9 +206,11 @@ class NotesControllerTest extends ControllerTestCase {
 	public function testDefaultListing(): void {
 		$this->listing();
 		$response = $this->controller()->notes();
-		$this->assertSame(['notes' => [['id' => self::NOTE, 'title' => 'A note']], 'truncated' => false], $response->getData());
+		$this->assertSame(['notes' => [['id' => self::NOTE, 'title' => 'A note']], 'truncated' => false, 'words' => []], $response->getData());
+		$this->assertTrue($this->asked['filter']['search']->isEmpty());
+		unset($this->asked['filter']['search']);
 		$this->assertSame([
-			'folderIds' => [], 'tagId' => '', 'query' => '', 'view' => 'notes', 'sort' => 'updated',
+			'folderIds' => [], 'tagId' => '', 'view' => 'notes', 'sort' => 'updated',
 			'showCompleted' => true, 'todosOnTop' => false,
 		], $this->asked['filter']);
 		$this->assertSame(1000, $this->asked['limit']);
@@ -220,7 +229,7 @@ class NotesControllerTest extends ControllerTestCase {
 		$this->controller()->notes(folder: 'f1', tag: 't1', q: 'hut', view: 'trash', sort: 'title', order: 'desc', completed: false, todosOnTop: true);
 		$this->assertSame(['f1'], $this->asked['filter']['folderIds']);
 		$this->assertSame('t1', $this->asked['filter']['tagId']);
-		$this->assertSame('hut', $this->asked['filter']['query']);
+		$this->assertSame(['hut'], $this->asked['filter']['search']->words());
 		$this->assertSame('trash', $this->asked['filter']['view']);
 		$this->assertSame('title', $this->asked['filter']['sort']);
 		$this->assertTrue($this->asked['filter']['desc']);
@@ -243,17 +252,33 @@ class NotesControllerTest extends ControllerTestCase {
 		$this->assertSame('updated', $this->asked['filter']['sort']);
 	}
 
-	public function testTheSearchTextIsCutAtTwoHundredCharacters(): void {
+	public function testTheSearchTextIsCutAtFiveHundredCharacters(): void {
 		$this->listing();
-		$this->controller()->notes(q: str_repeat('ä', 500));
-		$this->assertSame(200, mb_strlen($this->asked['filter']['query']));
+		$this->controller()->notes(q: str_repeat('ä', 600));
+		$this->assertSame(500, mb_strlen($this->asked['filter']['search']->words()[0]));
+	}
+
+	public function testSearchFiltersUseTheTimeZoneOfTheUserAndReturnTheWordsToMark(): void {
+		$this->listing();
+		$words = $this->controller()->notes(q: 'created:20261224 title:hut "a b" -no')->getData()['words'];
+		$this->assertSame(['hut', 'a b'], $words);
+		$this->assertSame(strtotime('2026-12-23 15:00 UTC') * 1000, $this->asked['filter']['search']->terms[0]['value'], 'midnight in Tokyo');
+	}
+
+	public function testSearchingForCompletedTodosFindsThemAlsoWhenTheyAreHidden(): void {
+		$this->listing();
+		$this->controller()->notes(q: 'hut', completed: false);
+		$this->assertFalse($this->asked['filter']['showCompleted']);
+		$this->controller()->notes(q: 'iscompleted:1', completed: false);
+		$this->assertTrue($this->asked['filter']['showCompleted']);
 	}
 
 	public static function limits(): array {
 		return [
 			'none' => [null, 1000],
 			'small' => ['50', 50],
-			'too many' => ['5000', 1000],
+			'more' => ['3000', 3000],
+			'too many' => ['50000', 20000],
 			'zero' => ['0', 1],
 			'negative' => ['-3', 1],
 			'text' => ['lots', 1],
@@ -261,7 +286,7 @@ class NotesControllerTest extends ControllerTestCase {
 	}
 
 	#[DataProvider('limits')]
-	public function testTheLimitStaysBetweenOneAndOneThousand(mixed $param, int $expected): void {
+	public function testTheLimitStaysInRange(mixed $param, int $expected): void {
 		$this->listing();
 		$this->limitParam = $param;
 		$this->controller()->notes();
@@ -463,7 +488,7 @@ class NotesControllerTest extends ControllerTestCase {
 	}
 
 	public function testNotLoggedInIsAnError(): void {
-		$c = new NotesController($this->createMock(IRequest::class), $this->session(false), $this->items, $this->sync, $this->credentials, $this->clients, $this->resourceCache, $this->userConfig, $this->e2ee);
+		$c = new NotesController($this->createMock(IRequest::class), $this->session(false), $this->items, $this->sync, $this->credentials, $this->clients, $this->resourceCache, $this->userConfig, $this->e2ee, $this->timeZone());
 		$this->expectException(\RuntimeException::class);
 		$c->folders();
 	}

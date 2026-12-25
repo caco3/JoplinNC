@@ -219,6 +219,31 @@ describe('App', () => {
 			expect(wrapper.vm.loadingNotes).toBe(false)
 		})
 
+		it('loads more notes on demand, and starts over with another list', async () => {
+			const wrapper = await start()
+			const limit = () => api.notes.mock.lastCall[0].limit
+			expect(limit()).toBe(1000)
+			await wrapper.vm.loadMoreNotes()
+			expect(limit()).toBe(2000)
+			await wrapper.vm.loadNotes()
+			expect(limit(), 'kept when a sync reloads the list').toBe(2000)
+			wrapper.vm.select({ kind: 'trash', id: '' })
+			expect(limit()).toBe(1000)
+		})
+
+		it('marks the words of a search as the server understood it, keeping them when nothing changed', async () => {
+			const wrapper = await start()
+			api.notes.mockResolvedValue({ notes, truncated: false, words: ['hut', 'a b'] })
+			await wrapper.vm.loadNotes()
+			const words = wrapper.vm.searchWords
+			expect(words).toEqual(['hut', 'a b'])
+			await wrapper.vm.loadNotes()
+			expect(wrapper.vm.searchWords).toBe(words)
+			api.notes.mockResolvedValue({ notes, truncated: false, words: [] })
+			await wrapper.vm.loadNotes()
+			expect(wrapper.vm.searchWords).toEqual([])
+		})
+
 		it('has the right heading', async () => {
 			const wrapper = await start()
 			const heading = (selection, query = '') => {

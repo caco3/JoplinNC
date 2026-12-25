@@ -17,7 +17,7 @@ All test data is invented. Never add real notes.
 **ItemRepositoryTest** (`tests/Unit/Db/`, on an in-memory SQLite: `FakeDatabase` / `FakeQuery` implement the part of Nextcloud's `IDBConnection` and `IQueryBuilder` that the repository uses, and create the table as the migrations do; values come back as strings like from MySQL; SQLite's `LIKE` is case-insensitive for ASCII only, so the real databases are checked by the integration tests)
 - storing: columns, meta without title and body, excerpt and links of notes, replacing an item, the same id for two users, revisions remember their note, one retry after a concurrent write and a rollback after the second failure, 4-byte characters without utf8mb4
 - counts, notebooks (natural order, counts, icons, trash), children, trashed notebooks, tags (only used ones, counts, not for notes in the trash), tag lookup by title
-- note list: no trash, conflicts or pending notes, only the user's own; trash and conflicts views; notebook and tag filters; search (all words, title or body, case, `%` and `_` as plain characters, title hits first); hide completed to-dos, open to-dos first; sort by time and title with order; limit and the truncated flag (also for title sorting); times and flags; excerpts for notes stored before they existed
+- note list: no trash, conflicts or pending notes, only the user's own; trash and conflicts views; notebook and tag filters; search (all words, title or body, case, `%` and `_` as plain characters, title hits first; every search filter, on plain and on sealed notes; text recognised in attachments); hide completed to-dos, open to-dos first; sort by time and title with order; limit and the truncated flag (also for title sorting); times and flags; excerpts for notes stored before they existed
 - one note with tags, attachments, linked notes and backlinks (not from the trash, conflicts, itself; at most 100); revisions oldest first
 - end-to-end encryption: pending items (count, list, delete by kind), sealed notes are ciphertext in the database and readable while unlocked, searched and sorted after decrypting, sealed backlinks, nothing readable while locked
 
@@ -90,6 +90,10 @@ All test data is invented. Never add real notes.
 - note deleted elsewhere: an edit becomes a conflict copy, otherwise 404
 - nothing written to a locked encrypted target (423), a target not set up or of another sync version (409); lock held by an upgrade reported; invalid ids rejected
 - with end-to-end encryption, what is read from the target is stored sealed, never as plain text
+
+**SearchQueryTest**
+- words, phrases (also with the quote still open), negation, wildcards, every filter; dates in the user's time zone, relative ones, dates that do not exist
+- an unknown filter or an invalid value is searched as text; the words to mark in a note
 
 **OrganiseTest** (with *MemoryTarget*: the real `WriteService` and `ItemRepository` on an in-memory SQLite, and a sync target in memory)
 - notebooks: created in a notebook, moved (not into themselves, their sub-notebooks or the trash)
@@ -173,7 +177,7 @@ Checks in each scenario:
 3. **E2EE only**: encrypted target detected and notes locked; no notes listed while locked; wrong master password rejected (403); unlock decrypts everything
 4. **Seeded data in JoplinNC**: notebook hierarchy; all seeded notes; note in the trash; Markdown content (umlauts, emoji, table, checklist); tag; to-do with due date; completed to-do; long note; note in sub-notebook; both attachments served unchanged (SHA-256), the image inline with its type and the CSV as an `application/octet-stream` download; full-text search
 5. **draw.io diagrams**: links in plugin format; every diagram served unchanged with the right type (SVG, PNG); the embedded diagram is kept (SVG `content` attribute, PNG text chunk); the embedded PNG picture and both pages of the complex diagram are there
-6. **Changes in JoplinNC**: create note; edit title and body; complete a to-do; add a tag; create a notebook; move a note; move a note to the trash; delete a note permanently; upload an attachment (served unchanged right away, also with E2EE) and link it; edit a diagram like the draw.io editor (new attachment titled `drawio-{"sketch":false}`, link replaced); backlink shown, and gone once the link is removed; note list: limit with the `truncated` flag, the first notes of the title order, excerpts instead of bodies; save a version and rebuild it from the note history
+6. **Changes in JoplinNC**: create note; edit title and body; complete a to-do; add a tag; create a notebook; move a note; move a note to the trash; delete a note permanently; upload an attachment (served unchanged right away, also with E2EE) and link it; edit a diagram like the draw.io editor (new attachment titled `drawio-{"sketch":false}`, link replaced); backlink shown, and gone once the link is removed; search filters (notebook, tag, title, type, date, negation) and the words to mark; note list: limit with the `truncated` flag, the first notes of the title order, excerpts instead of bodies; save a version and rebuild it from the note history
 7. **Changes arrive in Joplin** (terminal app syncs and reads them): created note; edited title and body; completed to-do; moved note; tag; trashed note; permanently deleted note gone; new notebook; attachment downloaded and readable; edited diagram linked and downloaded unchanged
 8. **Changes in Joplin arrive in JoplinNC**: changed note; new note; deleted note gone
 9. **Conflict**: editing an outdated note keeps the own text as a conflict copy; copy in the Conflicts view; the other version stays in the note; Joplin sees the copy as a conflict

@@ -16,6 +16,7 @@ use OCA\JoplinNC\Service\ItemParser;
 use OCA\JoplinNC\Service\SyncTarget;
 use OCA\JoplinNC\Service\JoplinServerException;
 use OCA\JoplinNC\Service\ResourceCache;
+use OCA\JoplinNC\Service\SearchQuery;
 use OCA\JoplinNC\Service\SyncService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
@@ -26,6 +27,7 @@ use OCP\AppFramework\Http\DataDisplayResponse;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\Config\IUserConfig;
+use OCP\IDateTimeZone;
 use OCP\IRequest;
 use OCP\IUserSession;
 
@@ -41,6 +43,9 @@ class NotesController extends Controller {
 		'todosOnTop' => true,
 	];
 
+	/** The longest note list a browser can ask for. */
+	private const MAX_NOTES = 20000;
+
 	/** Seconds a sync triggered from the browser may run before it returns. */
 	private const INTERACTIVE_SYNC_SECONDS = 20;
 
@@ -54,6 +59,7 @@ class NotesController extends Controller {
 		private ResourceCache $resourceCache,
 		private IUserConfig $userConfig,
 		private E2eeService $e2ee,
+		private IDateTimeZone $timeZone,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -119,6 +125,7 @@ class NotesController extends Controller {
 	/**
 	 * @param string $folder notebook id ('' = all notes)
 	 * @param bool $sub include sub-notebooks
+	 * @param string $q words and search filters, see SearchQuery
 	 * @param string $view 'notes', 'trash' or 'conflicts'
 	 * @param string $sort 'updated', 'created' or 'title'
 	 * @param string $order 'asc', 'desc' or '' for the default of the sort field
@@ -133,21 +140,22 @@ class NotesController extends Controller {
 		if ($folder !== '') {
 			$folderIds = $sub ? $this->withSubFolders($userId, $folder) : [$folder];
 		}
+		$search = SearchQuery::parse(mb_substr($q, 0, 500), new \DateTimeImmutable('now', $this->timeZone->getTimeZone()));
 		$filter = [
 			'folderIds' => $folderIds,
 			'tagId' => $tag,
-			'query' => mb_substr($q, 0, 200),
+			'search' => $search,
 			'view' => in_array($view, ['notes', 'trash', 'conflicts'], true) ? $view : 'notes',
 			'sort' => in_array($sort, ['updated', 'created', 'title'], true) ? $sort : 'updated',
-			'showCompleted' => $completed,
+			'showCompleted' => $completed || $search->has('iscompleted'),
 			'todosOnTop' => $todosOnTop,
 		];
 		if ($order === 'asc' || $order === 'desc') {
 			$filter['desc'] = $order === 'desc';
 		}
-		$limit = max(1, min(1000, (int)$this->request->getParam('limit', 1000)));
+		$limit = max(1, min(self::MAX_NOTES, (int)$this->request->getParam('limit', 1000)));
 		$notes = $this->items->notes($userId, $filter, $limit, $truncated);
-		return $this->json(['notes' => $notes, 'truncated' => $truncated]);
+		return $this->json(['notes' => $notes, 'truncated' => $truncated, 'words' => $search->words()]);
 	}
 
 	#[NoAdminRequired]

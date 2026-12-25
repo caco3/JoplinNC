@@ -149,6 +149,7 @@
 					@batch="onBatch"
 					@select="openNote"
 					@update:settings="saveSettings"
+					@more="loadMoreNotes"
 					@retry="sync"
 					@connection="showConnection = true" />
 			</template>
@@ -174,7 +175,7 @@
 				:error="noteError"
 				:folder-title="noteFolderTitle"
 				:loading="loadingNote"
-				:highlight="query"
+				:highlight="searchWords"
 				:editing="editing"
 				:encrypted="!!state.e2ee?.enabled"
 				:busy="busy"
@@ -259,6 +260,9 @@ import { formatRelative, n, t } from './util.js'
 
 /** Sync again when the tab regains focus and the last sync is older than this. */
 const FOCUS_SYNC_AFTER_MS = 60 * 1000
+/** Notes listed at first, and how many more "Show more" adds. */
+const NOTE_LIMIT = 1000
+
 /** Notes changed with one request: small enough to show progress and to stay far below time limits. */
 const BATCH_SIZE = 20
 const KINDS = ['all', 'folder', 'tag', 'trash', 'conflicts']
@@ -327,8 +331,11 @@ export default {
 			editing: false,
 			busy: false,
 			message: null,
-			/** The server returned only the first 1000 notes of the list. */
+			/** The server returned only the first noteLimit notes of the list. */
 			notesTruncated: false,
+			noteLimit: NOTE_LIMIT,
+			/** Words of the search, without its filters, to mark in the open note. */
+			searchWords: [],
 			notesError: '',
 			creatingFolder: false,
 			showMove: false,
@@ -439,7 +446,10 @@ export default {
 	watch: {
 		query() {
 			clearTimeout(this.queryTimer)
-			this.queryTimer = setTimeout(() => this.loadNotes(), 250)
+			this.queryTimer = setTimeout(() => {
+				this.noteLimit = NOTE_LIMIT
+				this.loadNotes()
+			}, 250)
 		},
 	},
 	async mounted() {
@@ -506,6 +516,7 @@ export default {
 					order: this.settings.order,
 					completed: this.settings.showCompleted ? 1 : 0,
 					todosOnTop: this.settings.todosOnTop ? 1 : 0,
+					limit: this.noteLimit,
 				}
 				const kind = this.selection.kind
 				if (kind === 'trash' || kind === 'conflicts') {
@@ -521,6 +532,8 @@ export default {
 				if (request === this.notesRequest) {
 					this.notes = data.notes
 					this.notesTruncated = !!data.truncated
+					// Unchanged after a sync: assigning it would scroll the open note to the first match again.
+					if (String(data.words || []) !== String(this.searchWords)) this.searchWords = data.words || []
 					this.notesError = ''
 				}
 			} catch (e) {
@@ -533,8 +546,13 @@ export default {
 				if (request === this.notesRequest) this.loadingNotes = false
 			}
 		},
+		loadMoreNotes() {
+			this.noteLimit += NOTE_LIMIT
+			return this.loadNotes()
+		},
 		select(selection) {
 			this.selection = selection
+			this.noteLimit = NOTE_LIMIT
 			this.query = ''
 			this.listMessage = null
 			this.showDetails = false
@@ -594,6 +612,7 @@ export default {
 			}
 			if (route.selection.kind !== this.selection.kind || route.selection.id !== this.selection.id) {
 				this.selection = route.selection
+				this.noteLimit = NOTE_LIMIT
 				this.query = ''
 				this.loadNotes()
 			}

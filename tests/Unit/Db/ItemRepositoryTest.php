@@ -7,11 +7,14 @@ declare(strict_types=1);
 namespace OCA\JoplinNC\Tests\Unit\Db;
 
 use OCA\JoplinNC\Db\ItemRepository;
+use OCA\JoplinNC\Migration\Version002400Date20261225030000;
 use OCA\JoplinNC\Service\E2eeSession;
 use OCA\JoplinNC\Service\ItemParser;
 use OCP\ISession;
 use OCP\IUser;
 use OCP\IUserSession;
+use OCP\Migration\IOutput;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -369,6 +372,102 @@ class ItemRepositoryTest extends TestCase {
 		$this->assertSame(['Hut', 'Other'], $this->titles(['query' => 'hut']));
 		$notes = $this->repo->notes(self::USER, ['query' => 'hut']);
 		$this->assertSame([1, 0], array_column($notes, 'titleHits'));
+	}
+
+	/** @return array<string, array{string, list<string>}> a search and the notes it finds */
+	public static function searches(): array {
+		return [
+			'title' => ['title:alps', ['Alps']],
+			'body' => ['body:alps', ['Hiking']],
+			'phrase' => ['"days in the"', ['Hiking']],
+			'gap' => ['two*alps', ['Hiking']],
+			'without a word' => ['-alps', ['Shopping', 'Old list']],
+			'not in the title' => ['alps -title:alps', ['Hiking']],
+			'tag' => ['tag:travel', ['Hiking', 'Alps']],
+			'two tags' => ['tag:travel tag:work', ['Alps']],
+			'tag with a wildcard' => ['tag:tr*', ['Hiking', 'Alps']],
+			'any tag' => ['tag:*', ['Hiking', 'Alps']],
+			'no tag' => ['-tag:*', ['Shopping', 'Old list']],
+			'no such tag' => ['tag:tra', []],
+			'notebook with its sub-notebooks' => ['notebook:private', ['Hiking', 'Shopping']],
+			'one of two notebooks' => ['notebook:trips notebook:office', ['Hiking', 'Alps', 'Old list']],
+			'not in a notebook' => ['-notebook:trips', ['Alps', 'Shopping', 'Old list']],
+			'to-dos' => ['type:todo', ['Shopping', 'Old list']],
+			'notes' => ['type:note', ['Hiking', 'Alps']],
+			'done' => ['iscompleted:1', ['Old list']],
+			'open' => ['iscompleted:0', ['Shopping']],
+			'due from' => ['due:2026', ['Shopping']],
+			'due before' => ['-due:2026', ['Old list']],
+			'created from' => ['created:20260601', ['Alps', 'Shopping']],
+			'created in a range' => ['created:20260601 -created:20260701', ['Alps']],
+			'changed before' => ['-updated:2026', ['Old list']],
+			'attachment type' => ['resource:image/*', ['Hiking']],
+			'no attachment' => ['-resource:*', ['Alps', 'Shopping', 'Old list']],
+			'text in an attachment' => ['boarding', ['Hiking']],
+			'all words, one of them in an attachment' => ['boarding two', ['Hiking']],
+			'not the text of an attachment' => ['body:boarding', []],
+			'source' => ['sourceurl:https://shop.example/*', ['Shopping']],
+			'place' => ['latitude:46 longitude:7', ['Alps']],
+			'id' => ['id:' . self::id(7), ['Alps']],
+			'any' => ['any:1 title:shopping tag:work', ['Alps', 'Shopping']],
+			'any, but in the notebook' => ['any:1 notebook:private title:shopping tag:work', ['Shopping']],
+			'any with only a notebook' => ['any:1 notebook:office', ['Alps', 'Old list']],
+			'not a filter' => ['foo:bar', []],
+		];
+	}
+
+	#[DataProvider('searches')]
+	public function testSearchFilters(string $query, array $expected): void {
+		$this->fillForSearching(ItemRepository::PLAIN);
+		$this->assertEqualsCanonicalizing($expected, $this->titles(['query' => $query]));
+	}
+
+	#[DataProvider('searches')]
+	public function testSearchFiltersInSealedNotes(string $query, array $expected): void {
+		$this->unlock();
+		$this->fillForSearching(ItemRepository::SEALED);
+		$this->assertEqualsCanonicalizing($expected, $this->titles(['query' => $query]));
+	}
+
+	private function fillForSearching(int $e2ee): void {
+		$ms = fn (string $date) => strtotime($date . ' 12:00 UTC') * 1000;
+		$put = fn (int $n, int $type, array $item) => $this->repo->upsert(self::USER, $item + ['id' => self::id($n), 'type_' => $type, 'title' => '', 'created_time' => 1, 'updated_time' => 1], $e2ee);
+		$put(1, ItemParser::TYPE_FOLDER, ['title' => 'Private', 'parent_id' => '']);
+		$put(2, ItemParser::TYPE_FOLDER, ['title' => 'Trips', 'parent_id' => self::id(1)]);
+		$put(3, ItemParser::TYPE_FOLDER, ['title' => 'Office', 'parent_id' => '']);
+		$put(10, ItemParser::TYPE_TAG, ['title' => 'travel']);
+		$put(11, ItemParser::TYPE_TAG, ['title' => 'work']);
+		$put(12, ItemParser::TYPE_RESOURCE, ['title' => 'scan.png', 'mime' => 'image/png', 'ocr_text' => 'Boarding pass']);
+		$put(13, ItemParser::TYPE_RESOURCE, ['title' => 'other.png', 'mime' => 'image/png', 'ocr_text' => '']);
+		$this->note(6, 'Hiking', 'Two days in the Alps ![](:/' . self::id(12) . ')', ['parent_id' => self::id(2), 'user_created_time' => $ms('2026-05-01'), 'user_updated_time' => $ms('2026-05-01')], e2ee: $e2ee);
+		$this->note(7, 'Alps', 'Skiing', ['parent_id' => self::id(3), 'user_created_time' => $ms('2026-06-15'), 'user_updated_time' => $ms('2026-06-15'), 'latitude' => '46.50000000', 'longitude' => '8.00000000'], e2ee: $e2ee);
+		$this->note(8, 'Shopping', 'Bread', ['is_todo' => 1, 'todo_due' => $ms('2026-08-01'), 'user_created_time' => $ms('2026-07-15'), 'user_updated_time' => $ms('2026-07-15'), 'source_url' => 'https://shop.example/list'], e2ee: $e2ee);
+		$this->note(9, 'Old list', '', ['parent_id' => self::id(3), 'is_todo' => 1, 'todo_completed' => 5, 'todo_due' => $ms('2025-08-01'), 'user_created_time' => $ms('2025-07-15'), 'user_updated_time' => $ms('2025-07-15')], e2ee: $e2ee);
+		foreach ([[20, 6, 10], [21, 7, 10], [22, 7, 11]] as [$n, $note, $tag]) {
+			$put($n, ItemParser::TYPE_NOTE_TAG, ['note_id' => self::id($note), 'tag_id' => self::id($tag)]);
+		}
+	}
+
+	public function testTheTextOfAttachmentsIsSearchedInOldNotesToo(): void {
+		$this->fillForSearching(ItemRepository::PLAIN);
+		$this->db->pdo->exec("UPDATE joplinnc_items SET links = ''");
+		$this->assertSame([], $this->titles(['query' => 'boarding']));
+		(new Version002400Date20261225030000($this->db->connection()))->postSchemaChange($this->createMock(IOutput::class), fn () => null, []);
+		$this->assertSame(['Hiking'], $this->titles(['query' => 'boarding']));
+	}
+
+	public function testASearchKeepsTheOrderAndTheLimit(): void {
+		foreach (range(1, 1200) as $n) {
+			$this->note(100 + $n, "Note $n", $n % 2 ? 'odd' : 'even');
+		}
+		$truncated = null;
+		$notes = $this->repo->notes(self::USER, ['query' => 'even'], 3, $truncated);
+		$this->assertSame(['Note 1200', 'Note 1198', 'Note 1196'], array_column($notes, 'title'));
+		$this->assertTrue($truncated);
+		$notes = $this->repo->notes(self::USER, ['query' => 'note', 'desc' => false], 1200, $truncated);
+		$this->assertSame(['Note 1', 'Note 1200'], [$notes[0]['title'], $notes[1199]['title']]);
+		$this->assertFalse($truncated);
+		$this->assertSame(['Note 1', 'Note 3'], $this->titles(['query' => 'odd', 'sort' => 'title'], self::USER, 2));
 	}
 
 	public function testCompletedTodosCanBeHiddenAndOpenOnesCanComeFirst(): void {

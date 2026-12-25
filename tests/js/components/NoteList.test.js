@@ -36,6 +36,16 @@ describe('NoteList', () => {
 		const wrapper = await mountList({ truncated: true })
 		expect(wrapper.find('.note-list__count').text()).toBe('4+')
 		expect(wrapper.find('.note-list__more').text()).toContain('4')
+		await wrapper.find('.note-list__more button').trigger('click')
+		expect(wrapper.emitted('more')).toHaveLength(1)
+		wrapper.unmount()
+	})
+
+	it('explains the search filters when nothing is found', async () => {
+		const wrapper = await mountList({ notes: [], query: 'tag:none' })
+		expect(wrapper.text()).toContain('notebook:Trips')
+		await wrapper.setProps({ query: '' })
+		expect(wrapper.text()).not.toContain('notebook:Trips')
 		wrapper.unmount()
 	})
 
