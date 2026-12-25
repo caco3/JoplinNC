@@ -108,6 +108,30 @@ class WriteServiceTest extends TestCase {
 		$this->assertSame('Milk, bread', $this->local[NoteText::id('a')]['body']);
 	}
 
+	/** Like Note.moveToFolder() and Note.batchDelete() in Joplin: the date the user sees belongs to the content. */
+	public function testMovingANoteKeepsItsModificationDate(): void {
+		$this->remoteNote('a', 'Old note', self::BASE);
+		$this->local[NoteText::id('f')] = ['title' => 'Work', 'body' => '', 'type_' => 2];
+		$service = $this->service();
+		$times = function (): array {
+			$note = $this->remoteParsed(NoteText::id('a'));
+			return [$note['updated_time'] > self::BASE, $note['user_updated_time'] === self::BASE];
+		};
+		foreach ([['parentId' => NoteText::id('f')], ['deleted' => true], ['deleted' => false]] as $change) {
+			$this->remoteNote('a', 'Old note', self::BASE);
+			$service->updateNote(self::USER, NoteText::id('a'), $change, null);
+			$this->assertSame([true, true], $times(), (string)json_encode($change));
+		}
+		$this->remoteNote('a', 'Old note', self::BASE);
+		$this->local[NoteText::id('a')] = $this->remoteParsed(NoteText::id('a'));
+		$this->remote[NoteText::id('a') . '.md'] = str_replace('deleted_time: 0', 'deleted_time: 5', $this->remote[NoteText::id('a') . '.md']);
+		$service->restoreNote(self::USER, NoteText::id('a'));
+		$this->assertSame([true, true], $times(), 'restored');
+
+		$service->updateNote(self::USER, NoteText::id('a'), ['isTodo' => true], null);
+		$this->assertSame([true, false], $times(), 'other changes count');
+	}
+
 	public function testTextChangedElsewhereBecomesAConflictCopy(): void {
 		// Opened at BASE, changed in another Joplin app since.
 		$this->remoteNote('a', 'Shopping', self::BASE + 5000, 'Milk, eggs (other app)');

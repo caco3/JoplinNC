@@ -14,6 +14,7 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 - One item that the Nextcloud database refuses no longer stops the sync for good: the other notes arrive, the error is shown, and the item is tried again with every sync.
 - Timers of the page are stopped when it is closed (made a test fail now and then).
 - Dates before 1970 (imported notes, for example) are read and written back exactly; with a fraction of a second they were damaged when the note was saved here.
+- Moving notes and notebooks, also to the trash and back, no longer changes the modification date you see, like in the Joplin apps.
 
 ### Changed
 - The Integration workflow cancels the run of an older commit when a newer one is pushed to the same branch, and does not run for commits that only change Markdown files or `docs/`.

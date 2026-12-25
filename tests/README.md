@@ -85,7 +85,7 @@ All test data is invented. Never add real notes.
 - invalid XML rejected; external XML entities ignored
 
 **WriteServiceTest**: writes to the sync target, with a fake target and database
-- an update is uploaded newer than the remote version, under the sync lock (released also after errors)
+- an update is uploaded newer than the remote version, under the sync lock (released also after errors); moving a note, also to the trash and back, keeps the modification date the user sees
 - text changed in another app since the note was opened: own text uploaded as a conflict copy (`is_conflict`, `conflict_original_id`), the other version kept; other changes, or the same text, are no conflict
 - note deleted elsewhere: an edit becomes a conflict copy, otherwise 404
 - nothing written to a locked encrypted target (423), a target not set up or of another sync version (409); lock held by an upgrade reported; invalid ids rejected
