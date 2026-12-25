@@ -648,6 +648,27 @@ class ItemRepository {
 		return $ids;
 	}
 
+	/** @return list<string> ids of the note-tag links of a tag */
+	public function tagLinkIds(string $userId, string $tagId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('item_id')->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_NOTE_TAG, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('tag_id', $qb->createNamedParameter($tagId)));
+		return array_map(fn ($row) => (string)$row['item_id'], $qb->executeQuery()->fetchAll());
+	}
+
+	/** @return list<string> ids of everything in the trash, notes before notebooks */
+	public function trashedIds(string $userId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('item_id')->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->in('item_type', $qb->createNamedParameter([ItemParser::TYPE_NOTE, ItemParser::TYPE_FOLDER], IQueryBuilder::PARAM_INT_ARRAY)))
+			->andWhere($qb->expr()->gt('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->orderBy('item_type');
+		return array_map(fn ($row) => (string)$row['item_id'], $qb->executeQuery()->fetchAll());
+	}
+
 	/**
 	 * Notes and notebooks directly inside a notebook, trashed or not.
 	 * @return list<array{id: string, type: int, deletedTime: int, sharedInClear: bool}>

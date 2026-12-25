@@ -6,6 +6,7 @@ const api = {
 	state: vi.fn(), folders: vi.fn(), notes: vi.fn(), note: vi.fn(), sync: vi.fn(), lock: vi.fn(), saveSettings: vi.fn(),
 	createNote: vi.fn(), updateNote: vi.fn(), trashNote: vi.fn(), restoreNote: vi.fn(), deleteNote: vi.fn(),
 	addTag: vi.fn(), removeTag: vi.fn(), createFolder: vi.fn(), renameFolder: vi.fn(), trashFolder: vi.fn(), restoreFolder: vi.fn(),
+	moveFolder: vi.fn(), changeNotes: vi.fn(), renameTag: vi.fn(), deleteTag: vi.fn(), emptyTrash: vi.fn(),
 }
 vi.mock('../../../src/api.js', () => ({ api, resourceUrl: (id) => '/res/' + id }))
 
@@ -298,7 +299,7 @@ describe('App', () => {
 			api.createFolder.mockResolvedValue({ id: F3 })
 			const wrapper = await start()
 			await wrapper.vm.createFolder('  New ')
-			expect(api.createFolder).toHaveBeenCalledWith('New')
+			expect(api.createFolder).toHaveBeenCalledWith('New', '')
 			expect(wrapper.vm.selection).toEqual({ kind: 'folder', id: F3 })
 			expect(wrapper.vm.creatingFolder).toBe(false)
 		})
@@ -712,6 +713,119 @@ describe('App', () => {
 			wrapper.vm.showConnection = false
 			await wrapper.findAll('.sync-footer__buttons button').find((b) => b.text().includes('Settings')).trigger('click')
 			expect(wrapper.vm.showConnection).toBe(true)
+		})
+	})
+
+	describe('organising', () => {
+		const ids = (count) => Array.from({ length: count }, (_, i) => String(i).padStart(32, '0'))
+		beforeEach(() => {
+			api.changeNotes.mockImplementation(async (some) => ({ done: some, failed: [] }))
+			vi.spyOn(window, 'confirm').mockReturnValue(true)
+		})
+
+		it('creates a notebook inside another one', async () => {
+			api.createFolder.mockResolvedValue({ id: F2 })
+			const wrapper = await start()
+			wrapper.findComponent({ name: 'FolderItem' }).vm.$emit('create', F1)
+			await flushPromises()
+			wrapper.findComponent({ name: 'PromptDialog' }).vm.$emit('submit', 'Plans')
+			await flushPromises()
+			expect(api.createFolder).toHaveBeenCalledWith('Plans', F1)
+			expect(wrapper.vm.selection).toEqual({ kind: 'folder', id: F2 })
+		})
+
+		it('moves a notebook, but not into itself or below', async () => {
+			const wrapper = await start()
+			wrapper.findComponent({ name: 'FolderItem' }).vm.$emit('move', F1)
+			await flushPromises()
+			expect(wrapper.vm.moveOptions.map((o) => o.id)).toEqual(['', F3])
+			expect(wrapper.vm.moveTarget.id).toBe('')
+			wrapper.vm.moveTarget = wrapper.vm.moveOptions[1]
+			await wrapper.vm.move()
+			expect(api.moveFolder).toHaveBeenCalledWith(F1, F3)
+			expect(list(wrapper).props('message')).toEqual({ type: 'success', text: 'The notebook was moved.' })
+		})
+
+		it('changes many notes in portions and says how many', async () => {
+			const wrapper = await start()
+			list(wrapper).vm.$emit('batch', 'trash', ids(45))
+			await flushPromises()
+			expect(api.changeNotes.mock.calls.map(([some, action]) => [some.length, action])).toEqual([[20, 'trash'], [20, 'trash'], [5, 'trash']])
+			expect(list(wrapper).props('message').text).toBe('45 notes were changed.')
+			expect(list(wrapper).props('progress')).toBe('')
+		})
+
+		it('says why some notes were not changed and goes on with the others', async () => {
+			api.changeNotes.mockImplementationOnce(async (some) => ({ done: some.slice(1), failed: [{ id: some[0], error: 'This note is locked.' }] }))
+			const wrapper = await start()
+			list(wrapper).vm.$emit('batch', 'complete', ids(30))
+			await flushPromises()
+			expect(api.changeNotes).toHaveBeenCalledTimes(2)
+			expect(api.changeNotes.mock.calls[0][2]).toBe('1')
+			expect(list(wrapper).props('message')).toEqual({ type: 'error', text: '29 of 30 notes were changed. This note is locked.' })
+		})
+
+		it('stops when the sync target fails', async () => {
+			api.changeNotes.mockImplementationOnce(async (some) => ({ done: some.slice(0, 3), failed: [{ id: some[3], error: 'No answer' }] }))
+			const wrapper = await start()
+			list(wrapper).vm.$emit('batch', 'trash', ids(30))
+			await flushPromises()
+			expect(api.changeNotes).toHaveBeenCalledTimes(1)
+			expect(list(wrapper).props('message').text).toBe('3 of 30 notes were changed. No answer')
+		})
+
+		it('asks before deleting for good and closes the deleted note', async () => {
+			window.confirm.mockReturnValueOnce(false)
+			const wrapper = await start(connected(), '#/trash/note/' + N1)
+			list(wrapper).vm.$emit('batch', 'delete', [N1])
+			await flushPromises()
+			expect(api.changeNotes).not.toHaveBeenCalled()
+			api.note.mockRejectedValue(Object.assign(new Error('Note not found'), { status: 404 }))
+			list(wrapper).vm.$emit('batch', 'delete', [N1])
+			await flushPromises()
+			expect(api.changeNotes).toHaveBeenCalledWith([N1], 'delete', '')
+			expect(view(wrapper).props('note')).toBe(null)
+			expect(window.location.hash).toBe('#/trash')
+		})
+
+		it('moves and tags the selected notes', async () => {
+			const wrapper = await start()
+			list(wrapper).vm.$emit('batch', 'move', [N1, N2])
+			await flushPromises()
+			wrapper.vm.moveTarget = { id: F2 }
+			await wrapper.vm.move()
+			expect(api.changeNotes).toHaveBeenCalledWith([N1, N2], 'move', F2)
+			list(wrapper).vm.$emit('batch', 'addTag', [N1])
+			await flushPromises()
+			wrapper.findComponent({ name: 'PromptDialog' }).vm.$emit('submit', 'later')
+			await flushPromises()
+			expect(api.changeNotes).toHaveBeenCalledWith([N1], 'addTag', 'later')
+		})
+
+		it('empties the trash in as many rounds as the server needs', async () => {
+			api.emptyTrash.mockResolvedValueOnce({ deleted: 9, remaining: 5 }).mockResolvedValueOnce({ deleted: 5, remaining: 0 })
+			const wrapper = await start(connected(), '#/trash')
+			list(wrapper).vm.$emit('empty-trash')
+			await flushPromises()
+			expect(api.emptyTrash.mock.calls).toEqual([[''], ['']])
+		})
+
+		it('does not go on for ever when nothing can be deleted', async () => {
+			api.emptyTrash.mockResolvedValue({ deleted: 0, remaining: 5 })
+			const wrapper = await start(connected(), '#/trash')
+			list(wrapper).vm.$emit('empty-trash')
+			await flushPromises()
+			expect(api.emptyTrash).toHaveBeenCalledTimes(2)
+		})
+
+		it('renames and deletes tags; the view of a deleted tag is left', async () => {
+			api.deleteTag.mockResolvedValue({ id: T1 })
+			const wrapper = await start(connected(), '#/tag/' + T1)
+			await wrapper.vm.renameTag(T1, ' now ')
+			expect(api.renameTag).toHaveBeenCalledWith(T1, 'now')
+			await wrapper.vm.deleteTag({ id: T1, title: 'now' })
+			expect(api.deleteTag).toHaveBeenCalledWith(T1)
+			expect(wrapper.vm.selection.kind).toBe('all')
 		})
 	})
 })

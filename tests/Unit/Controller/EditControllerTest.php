@@ -332,4 +332,45 @@ class EditControllerTest extends ControllerTestCase {
 			}
 		}
 	}
+
+	// ---------------------------------------------------------------- several notes, tags, trash
+
+	public function testSeveralNotesAreHandedToTheirChange(): void {
+		$this->writer->method('forEachNote')->willReturnCallback(function (string $uid, array $ids, callable $change) {
+			array_map($change, $ids);
+			return ['done' => $ids, 'failed' => []];
+		});
+		$this->writer->expects($this->exactly(2))->method('updateNote')->willReturnCallback(function ($uid, $id, array $changes, $base) {
+			$this->assertContains($changes, [['parentId' => self::FOLDER], ['deleted' => true]]);
+			$this->assertNull($base);
+			return ['id' => $id, 'conflictId' => ''];
+		});
+		$this->writer->expects($this->once())->method('restoreNote')->with(self::USER, self::NOTE);
+		$this->writer->expects($this->once())->method('deleteNotePermanently')->with(self::USER, self::NOTE);
+		$this->writer->expects($this->once())->method('addTag')->with(self::USER, self::NOTE, 'urgent');
+		$this->writer->expects($this->once())->method('removeTag')->with(self::USER, self::NOTE, self::TAG);
+		$this->writer->expects($this->once())->method('completeTodo')->with(self::USER, self::NOTE, true);
+		foreach (['move' => self::FOLDER, 'trash' => '', 'restore' => '', 'delete' => '', 'addTag' => 'urgent', 'removeTag' => self::TAG, 'complete' => '1'] as $action => $value) {
+			$response = $this->controller()->changeNotes([self::NOTE], $action, $value);
+			$this->assertSame(['done' => [self::NOTE], 'failed' => []], $response->getData());
+			$this->assertNoStore($response);
+		}
+	}
+
+	public function testUnknownActionsAndTooManyNotesAreRefused(): void {
+		$this->writer->expects($this->never())->method('forEachNote');
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $this->controller()->changeNotes([self::NOTE], 'explode')->getStatus());
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $this->controller()->changeNotes(array_fill(0, 101, self::NOTE), 'trash')->getStatus());
+	}
+
+	public function testTagsNotebooksAndTheTrash(): void {
+		$this->writer->expects($this->once())->method('renameTag')->with(self::USER, self::TAG, 'now');
+		$this->writer->expects($this->once())->method('deleteTag')->with(self::USER, self::TAG);
+		$this->writer->expects($this->once())->method('moveFolder')->with(self::USER, self::FOLDER, '');
+		$this->writer->expects($this->once())->method('emptyTrash')->with(self::USER, $this->greaterThan(0), '')->willReturn(['deleted' => 3, 'remaining' => 1]);
+		$this->assertSame(['id' => self::TAG], $this->controller()->renameTag(self::TAG, 'now')->getData());
+		$this->assertSame(['id' => self::TAG], $this->controller()->deleteTag(self::TAG)->getData());
+		$this->assertSame(['id' => self::FOLDER], $this->controller()->moveFolder(self::FOLDER, '')->getData());
+		$this->assertSame(['deleted' => 3, 'remaining' => 1], $this->controller()->emptyTrash()->getData());
+	}
 }

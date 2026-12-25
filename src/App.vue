@@ -22,6 +22,8 @@
 					:expand="expandedFolders"
 					@select="select({ kind: 'folder', id: $event })"
 					@rename="renameFolder"
+					@create="askName = { kind: 'folder', parentId: $event }"
+					@move="openMoveDialog({ kind: 'folder', id: $event })"
 					@trash="trashFolder" />
 				<NcAppNavigationNewItem v-if="state.configured"
 					:name="t('New notebook')"
@@ -38,9 +40,20 @@
 						:key="tag.id"
 						:name="tag.title"
 						:active="selection.kind === 'tag' && selection.id === tag.id"
+						:editable="true"
+						:edit-label="t('Rename tag')"
+						@update:name="renameTag(tag.id, $event)"
 						@click.prevent="select({ kind: 'tag', id: tag.id })">
 						<template #icon>
 							<NcIconSvgWrapper :path="mdiTagOutline" />
+						</template>
+						<template #actions>
+							<NcActionButton :close-after-click="true" @click="deleteTag(tag)">
+								<template #icon>
+									<NcIconSvgWrapper :path="mdiDeleteOutline" />
+								</template>
+								{{ t('Delete tag') }}
+							</NcActionButton>
 						</template>
 						<template #counter>
 							<NcCounterBubble :count="tag.noteCount" />
@@ -125,8 +138,15 @@
 					:href-for="noteHref"
 					:can-create="!!createTarget"
 					:trashed-folders="selection.kind === 'trash' ? trashedFolders : []"
+					:view="selection.kind"
+					:tag="selection.kind === 'tag' ? tags.find((tag) => tag.id === selection.id)?.title : ''"
+					:progress="progress"
+					:message="listMessage || (note ? null : message)"
 					@create="createNote"
 					@restore-folder="restoreFolder"
+					@delete-folder="emptyTrash"
+					@empty-trash="emptyTrash('')"
+					@batch="onBatch"
 					@select="openNote"
 					@update:settings="saveSettings"
 					@retry="sync"
@@ -167,7 +187,7 @@
 				@conflict="onConflict"
 				@deleted="onDeletedElsewhere"
 				@update="updateNote"
-				@move="openMoveDialog"
+				@move="openMoveDialog({ kind: 'note' })"
 				@trash="trashNote"
 				@restore="restoreNote"
 				@delete="deleteNote"
@@ -181,16 +201,30 @@
 		<SettingsDialog v-model:open="showConnection" :save-open-note="saveEditor" @changed="onConnectionChanged" />
 
 		<NcDialog v-if="showMove"
-			:name="t('Move to notebook')"
+			:name="moveSubject.kind === 'folder' ? t('Move notebook') : t('Move to notebook')"
 			:open="showMove"
 			:buttons="moveButtons"
 			@update:open="showMove = $event">
 			<NcSelect v-model="moveTarget"
-				:options="folderOptions"
+				:options="moveOptions"
 				:input-label="t('Notebook')"
 				:clearable="false"
 				label="label" />
 		</NcDialog>
+
+		<PromptDialog v-if="askName?.kind === 'folder'"
+			:name="t('New sub-notebook')"
+			:label="t('Notebook name')"
+			:action="t('Create')"
+			@submit="createFolder($event, askName.parentId)"
+			@close="askName = null" />
+		<PromptDialog v-if="askName?.kind === 'tag'"
+			:name="t('Add tag')"
+			:label="t('Tag name')"
+			:action="t('Add tag')"
+			:suggestions="allTags.map((tag) => tag.title)"
+			@submit="changeNotes('addTag', askName.ids, $event)"
+			@close="askName = null" />
 	</NcContent>
 </template>
 
@@ -199,6 +233,7 @@ import {
 	mdiAlertCircleOutline, mdiAlertOutline, mdiCloudCheckOutline, mdiCogOutline, mdiDeleteOutline,
 	mdiFolderPlusOutline, mdiLockOutline, mdiNoteMultipleOutline, mdiNoteTextOutline, mdiSync, mdiTagOutline,
 } from '@mdi/js'
+import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
 import NcAppNavigationCaption from '@nextcloud/vue/components/NcAppNavigationCaption'
@@ -216,13 +251,16 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import FolderItem from './components/FolderItem.vue'
 import NoteList from './components/NoteList.vue'
 import NoteView from './components/NoteView.vue'
+import PromptDialog from './components/PromptDialog.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import UnlockView from './components/UnlockView.vue'
 import { api } from './api.js'
-import { formatRelative, t } from './util.js'
+import { formatRelative, n, t } from './util.js'
 
 /** Sync again when the tab regains focus and the last sync is older than this. */
 const FOCUS_SYNC_AFTER_MS = 60 * 1000
+/** Notes changed with one request: small enough to show progress and to stay far below time limits. */
+const BATCH_SIZE = 20
 const KINDS = ['all', 'folder', 'tag', 'trash', 'conflicts']
 const ID_RE = /^[a-f0-9]{32}$/
 
@@ -253,9 +291,9 @@ function buildHash(selection, noteId) {
 export default {
 	name: 'App',
 	components: {
-		FolderItem, NcAppContent, NcAppNavigation, NcAppNavigationCaption, NcAppNavigationItem,
+		FolderItem, NcActionButton, NcAppContent, NcAppNavigation, NcAppNavigationCaption, NcAppNavigationItem,
 		NcAppNavigationNewItem, NcAppNavigationSpacer, NcButton, NcContent, NcCounterBubble, NcDialog, NcEmptyContent,
-		NcIconSvgWrapper, NcLoadingIcon, NcSelect, NoteList, NoteView, SettingsDialog, UnlockView,
+		NcIconSvgWrapper, NcLoadingIcon, NcSelect, NoteList, NoteView, PromptDialog, SettingsDialog, UnlockView,
 	},
 	data() {
 		return {
@@ -295,6 +333,14 @@ export default {
 			creatingFolder: false,
 			showMove: false,
 			moveTarget: null,
+			/** What the move dialog moves: { kind: 'note' }, { kind: 'notes', ids } or { kind: 'folder', id }. */
+			moveSubject: { kind: 'note' },
+			/** Open name dialog: { kind: 'folder', parentId } or { kind: 'tag', ids }. */
+			askName: null,
+			/** Shown in the note list while several notes are changed. */
+			progress: '',
+			/** Result of a change of several notes, shown in the note list. */
+			listMessage: null,
 			listTimer: null,
 			mdiFolderPlusOutline,
 			mdiAlertCircleOutline, mdiAlertOutline, mdiCloudCheckOutline, mdiCogOutline, mdiDeleteOutline, mdiLockOutline,
@@ -347,10 +393,20 @@ export default {
 			}
 			return out
 		},
+		/** Where the subject of the move dialog can go: a notebook not into itself, but to the top level. */
+		moveOptions() {
+			if (this.moveSubject.kind !== 'folder') return this.folderOptions
+			const below = new Set([this.moveSubject.id])
+			for (let size = 0; size !== below.size;) {
+				size = below.size
+				this.folders.forEach((f) => below.has(f.parentId) && below.add(f.id))
+			}
+			return [{ id: '', label: t('Top level') }, ...this.folderOptions.filter((o) => !below.has(o.id))]
+		},
 		moveButtons() {
 			return [
 				{ label: t('Cancel'), callback: () => {} },
-				{ label: t('Move'), variant: 'primary', callback: () => this.moveNote() },
+				{ label: t('Move'), variant: 'primary', callback: () => this.move() },
 			]
 		},
 		noteFolderTitle() {
@@ -480,6 +536,7 @@ export default {
 		select(selection) {
 			this.selection = selection
 			this.query = ''
+			this.listMessage = null
 			this.showDetails = false
 			this.writeHash()
 			this.loadNotes()
@@ -688,9 +745,20 @@ export default {
 			this.reloadAfterWrite()
 			return result.note
 		},
-		openMoveDialog() {
-			this.moveTarget = this.folderOptions.find((o) => o.id === this.note?.parentId) || null
+		openMoveDialog(subject = { kind: 'note' }) {
+			this.moveSubject = subject
+			const parentId = subject.kind === 'note'
+				? this.note?.parentId
+				: this.folders.find((f) => f.id === subject.id)?.parentId
+			this.moveTarget = this.moveOptions.find((o) => o.id === parentId) || null
 			this.showMove = true
+		},
+		move() {
+			const { kind, id, ids } = this.moveSubject
+			if (!this.moveTarget) return null
+			if (kind === 'folder') return this.moveFolder(id, this.moveTarget.id)
+			if (kind === 'notes') return this.changeNotes('move', ids, this.moveTarget.id)
+			return this.moveNote()
 		},
 		async moveNote() {
 			const target = this.moveTarget?.id
@@ -759,10 +827,104 @@ export default {
 		async restoreFolder(id) {
 			await this.write(() => api.restoreFolder(id), t('The notebook was restored.'))
 		},
-		async createFolder(title) {
+		/** Actions of the note list for the selected notes. */
+		onBatch(action, ids) {
+			switch (action) {
+				case 'move': return this.openMoveDialog({ kind: 'notes', ids })
+				case 'addTag':
+					this.askName = { kind: 'tag', ids }
+					return null
+				case 'removeTag': return this.changeNotes('removeTag', ids, this.selection.id)
+				case 'complete': return this.changeNotes('complete', ids, '1')
+				case 'reopen': return this.changeNotes('complete', ids, '0')
+				case 'delete':
+					if (!window.confirm(n('Delete {n} note permanently? This cannot be undone.', 'Delete {n} notes permanently? This cannot be undone.', ids.length))) return null
+					// falls through
+				default: return this.changeNotes(action, ids)
+			}
+		},
+		/** Changes several notes in portions; one that cannot be changed does not stop the others. */
+		async changeNotes(action, ids, value = '') {
+			if (this.progress || !(await this.closeEditor())) return
+			let done = 0
+			let error = ''
+			this.listMessage = null
+			try {
+				for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+					this.progress = t('{done} of {total} notes…', { done: i, total: ids.length })
+					const result = await api.changeNotes(ids.slice(i, i + BATCH_SIZE), action, value)
+					done += result.done.length
+					error ||= result.failed[0]?.error || ''
+					// The sync target failed in the middle: the others would fail too.
+					if (result.done.length + result.failed.length < ids.slice(i, i + BATCH_SIZE).length) break
+				}
+			} catch (e) {
+				error = e.message
+			}
+			this.progress = ''
+			this.listMessage = error
+				? { type: 'error', text: t('{done} of {total} notes were changed. {error}', { done, total: ids.length, error }) }
+				: { type: 'success', text: n('{n} note was changed.', '{n} notes were changed.', done) }
+			await this.reloadAfterWrite()
+			await this.reloadOpenNote(ids)
+		},
+		/** Shows the open note as it is after a change of these notes; closes it if it was deleted. */
+		async reloadOpenNote(ids) {
+			const id = this.selectedNoteId
+			if (!id || !ids.includes(id)) return
+			try {
+				const note = (await api.note(id)).note
+				if (this.selectedNoteId === id) this.note = note
+			} catch (e) {
+				// Any other error says nothing about the note, and an open editor may have text that is not saved yet.
+				if (this.selectedNoteId !== id || this.editing || e.status !== 404) return
+				this.selectedNoteId = ''
+				this.note = null
+				this.writeHash(true)
+			}
+		},
+		/** Deletes everything in the trash for good, or one notebook in it. */
+		async emptyTrash(folderId = '') {
+			const folder = this.trashedFolders.find((f) => f.id === folderId)
+			const question = folder
+				? t('Delete the notebook "{title}" with everything in it permanently? This cannot be undone.', { title: folder.title })
+				: t('Delete everything in the trash permanently? This cannot be undone.')
+			if (this.progress || !window.confirm(question)) return
+			this.listMessage = null
+			this.progress = t('Emptying the trash…')
+			try {
+				// The server works for a limited time per request.
+				for (let left = Infinity; left > 0;) {
+					const { remaining } = await api.emptyTrash(folderId)
+					if (remaining >= left) break
+					left = remaining
+					if (left) this.progress = t('Emptying the trash, {n} left…', { n: left })
+				}
+			} catch (e) {
+				this.listMessage = { type: 'error', text: t('Could not delete: {error}', { error: e.message }) }
+			}
+			this.progress = ''
+			await this.reloadAfterWrite()
+			if (this.note?.deletedTime) await this.reloadOpenNote([this.selectedNoteId])
+		},
+		async moveFolder(id, parentId) {
+			await this.write(() => api.moveFolder(id, parentId), t('The notebook was moved.'))
+		},
+		async renameTag(id, title) {
+			if (!title.trim()) return
+			await this.write(() => api.renameTag(id, title.trim()))
+			await this.reloadOpenNote([this.selectedNoteId])
+		},
+		async deleteTag(tag) {
+			if (!window.confirm(t('Delete the tag "{title}"? It is removed from all notes; the notes stay.', { title: tag.title }))) return
+			const result = await this.write(() => api.deleteTag(tag.id), t('The tag was deleted.'))
+			if (result && this.selection.kind === 'tag' && this.selection.id === tag.id) this.select({ kind: 'all', id: '' })
+			await this.reloadOpenNote([this.selectedNoteId])
+		},
+		async createFolder(title, parentId = '') {
 			this.creatingFolder = true
 			try {
-				const result = await this.write(() => api.createFolder(title.trim()))
+				const result = await this.write(() => api.createFolder(title.trim(), parentId))
 				if (result?.id) {
 					await this.loadFolders()
 					this.select({ kind: 'folder', id: result.id })

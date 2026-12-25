@@ -14,6 +14,18 @@
 			<NcIconSvgWrapper v-else :path="mdiFolderOutline" />
 		</template>
 		<template #actions>
+			<NcActionButton :close-after-click="true" @click="$emit('create', folder.id)">
+				<template #icon>
+					<NcIconSvgWrapper :path="mdiFolderPlusOutline" />
+				</template>
+				{{ t('New sub-notebook') }}
+			</NcActionButton>
+			<NcActionButton :close-after-click="true" @click="$emit('move', folder.id)">
+				<template #icon>
+					<NcIconSvgWrapper :path="mdiFolderMoveOutline" />
+				</template>
+				{{ t('Move notebook') }}
+			</NcActionButton>
 			<NcActionButton :close-after-click="true" @click="$emit('trash', folder.id)">
 				<template #icon>
 					<NcIconSvgWrapper :path="mdiDeleteOutline" />
@@ -33,13 +45,15 @@
 				:expand="expand"
 				@select="$emit('select', $event)"
 				@rename="(id, name) => $emit('rename', id, name)"
+				@create="$emit('create', $event)"
+				@move="$emit('move', $event)"
 				@trash="$emit('trash', $event)" />
 		</template>
 	</NcAppNavigationItem>
 </template>
 
 <script>
-import { mdiDeleteOutline, mdiFolderOutline } from '@mdi/js'
+import { mdiDeleteOutline, mdiFolderMoveOutline, mdiFolderOutline, mdiFolderPlusOutline } from '@mdi/js'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
 import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
@@ -56,9 +70,9 @@ export default {
 		/** Ids of notebooks that must be expanded (ancestors of the selection). */
 		expand: { type: Set, default: () => new Set() },
 	},
-	emits: ['select', 'rename', 'trash'],
+	emits: ['select', 'rename', 'create', 'move', 'trash'],
 	data() {
-		return { open: this.expand.has(this.folder.id), mdiDeleteOutline, mdiFolderOutline }
+		return { open: this.expand.has(this.folder.id), mdiDeleteOutline, mdiFolderMoveOutline, mdiFolderOutline, mdiFolderPlusOutline }
 	},
 	computed: {
 		children() {

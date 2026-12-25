@@ -81,6 +81,17 @@ describe('unsaved text in the editor', () => {
 		await flushPromises()
 		expect(stillThere()).toBe(true)
 	})
+	it('survives changes of tags and several notes when the note cannot be loaded', async () => {
+		await editing()
+		api.updateNote.mockRejectedValue(err('offline', 0))
+		for (const error of [err('offline', 0), err('Note not found', 404)]) {
+			api.note.mockRejectedValue(error)
+			await w.vm.reloadOpenNote([N1])
+			await flushPromises()
+			expect(stillThere()).toBe(true)
+			expect(w.vm.selectedNoteId).toBe(N1)
+		}
+	})
 	it('survives a new password, and is saved with it', async () => {
 		await editing()
 		api.updateNote.mockRejectedValue(err('wrong password', 502))

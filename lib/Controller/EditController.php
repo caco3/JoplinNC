@@ -25,6 +25,10 @@ use Psr\Log\LoggerInterface;
  */
 class EditController extends Controller {
 	private const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
+	/** Notes changed with one request; the browser sends more in several. */
+	private const MAX_BATCH = 100;
+	/** Seconds one request may spend on emptying the trash. */
+	private const BATCH_SECONDS = 20;
 
 	public function __construct(
 		IRequest $request,
@@ -63,6 +67,34 @@ class EditController extends Controller {
 			return $this->error('baseUpdatedTime is required when changing title or body.', Http::STATUS_BAD_REQUEST);
 		}
 		return $this->run(fn (string $uid) => $this->noteResult($uid, $this->writer->updateNote($uid, $id, $changes, $baseUpdatedTime)));
+	}
+
+	/**
+	 * Changes several notes at once. $value: the notebook to move them to, the title of the tag
+	 * to add, the id of the tag to remove, or '1'/'0' for completed/open.
+	 * Answers which notes were changed ("done") and why the others were not ("failed").
+	 * @param list<string> $ids
+	 */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/notes/batch')]
+	public function changeNotes(array $ids, string $action, string $value = ''): JSONResponse {
+		if (count($ids) > self::MAX_BATCH) {
+			return $this->error('Too many notes at once.', Http::STATUS_BAD_REQUEST);
+		}
+		$ids = array_map(fn ($id) => is_string($id) ? $id : '', $ids);
+		return $this->run(function (string $uid) use ($ids, $action, $value) {
+			$change = match ($action) {
+				'move' => fn (string $id) => $this->writer->updateNote($uid, $id, ['parentId' => $value], null),
+				'trash' => fn (string $id) => $this->writer->updateNote($uid, $id, ['deleted' => true], null),
+				'restore' => fn (string $id) => $this->writer->restoreNote($uid, $id),
+				'delete' => fn (string $id) => $this->writer->deleteNotePermanently($uid, $id),
+				'addTag' => fn (string $id) => $this->writer->addTag($uid, $id, $value),
+				'removeTag' => fn (string $id) => $this->writer->removeTag($uid, $id, $value),
+				'complete' => fn (string $id) => $this->writer->completeTodo($uid, $id, $value === '1'),
+				default => throw new WriteException('Nothing to change.'),
+			};
+			return $this->writer->forEachNote($uid, $ids, $change);
+		});
 	}
 
 	#[NoAdminRequired]
@@ -156,6 +188,45 @@ class EditController extends Controller {
 			$this->writer->renameFolder($uid, $id, $title);
 			return ['id' => $id];
 		});
+	}
+
+	/** Moves a notebook into the notebook $parentId, or to the top level (''). */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/folders/{id}/move', requirements: ['id' => '[a-f0-9]{32}'])]
+	public function moveFolder(string $id, string $parentId): JSONResponse {
+		return $this->run(function (string $uid) use ($id, $parentId) {
+			$this->writer->moveFolder($uid, $id, $parentId);
+			return ['id' => $id];
+		});
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'PUT', url: '/api/tags/{id}', requirements: ['id' => '[a-f0-9]{32}'])]
+	public function renameTag(string $id, string $title): JSONResponse {
+		return $this->run(function (string $uid) use ($id, $title) {
+			$this->writer->renameTag($uid, $id, $title);
+			return ['id' => $id];
+		});
+	}
+
+	/** Deletes a tag; the notes that have it stay. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'DELETE', url: '/api/tags/{id}', requirements: ['id' => '[a-f0-9]{32}'])]
+	public function deleteTag(string $id): JSONResponse {
+		return $this->run(function (string $uid) use ($id) {
+			$this->writer->deleteTag($uid, $id);
+			return ['id' => $id];
+		});
+	}
+
+	/**
+	 * Deletes everything in the trash for good, or only the trashed notebook $folder with what is
+	 * in it. Works for a limited time: the browser calls again while "remaining" is not 0.
+	 */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/trash/empty')]
+	public function emptyTrash(string $folder = ''): JSONResponse {
+		return $this->run(fn (string $uid) => $this->writer->emptyTrash($uid, self::BATCH_SECONDS, $folder));
 	}
 
 	/** @param array{id: string, conflictId: string} $result */

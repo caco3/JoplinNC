@@ -37,6 +37,8 @@ class WriteService {
 	private const LOCK_CLIENT_TYPE = 1;
 	/** @var array<string, float> user id => when the sync lock was last acquired */
 	private array $lockedAt = [];
+	/** @var array<string, SyncTarget> user id => client of the change that holds the sync lock right now */
+	private array $held = [];
 
 	public function __construct(
 		private ClientFactory $clients,
@@ -134,6 +136,43 @@ class WriteService {
 			$this->upload($userId, $c, $mine);
 			return ['id' => $noteId, 'conflictId' => ''];
 		});
+	}
+
+	/**
+	 * Runs one change for each of several notes, all under one sync lock. A note that cannot be
+	 * changed does not stop the others; a sync target that fails does.
+	 *
+	 * @param list<string> $noteIds
+	 * @param callable(string): mixed $change gets the note id, e.g. fn ($id) => $this->restoreNote($userId, $id)
+	 * @return array{done: list<string>, failed: list<array{id: string, error: string}>}
+	 */
+	public function forEachNote(string $userId, array $noteIds, callable $change): array {
+		// Finish even if the browser gives up waiting.
+		ignore_user_abort(true);
+		return $this->withLock($userId, function () use ($noteIds, $change) {
+			$done = [];
+			$failed = [];
+			foreach (array_values(array_unique($noteIds)) as $id) {
+				try {
+					$change($id);
+					$done[] = $id;
+				} catch (WriteException $e) {
+					$failed[] = ['id' => $id, 'error' => $e->getMessage()];
+				} catch (JoplinServerException $e) {
+					$failed[] = ['id' => $id, 'error' => $e->getMessage()];
+					break;
+				}
+			}
+			return ['done' => $done, 'failed' => $failed];
+		});
+	}
+
+	/** Marks a to-do as completed or open; other notes stay as they are. */
+	public function completeTodo(string $userId, string $noteId, bool $completed): void {
+		$note = $this->items->find($userId, $noteId);
+		if ($note !== null && (int)$note['is_todo'] !== 0) {
+			$this->updateNote($userId, $noteId, ['todoCompleted' => $completed], null);
+		}
 	}
 
 	/**
@@ -235,12 +274,53 @@ class WriteService {
 
 	/** Renames a notebook. Folders have no conflict copies in Joplin: the newest change wins. */
 	public function renameFolder(string $userId, string $folderId, string $title): void {
-		$this->requireId($folderId);
 		$title = $this->cleanTitle($title);
 		if ($title === '') {
 			throw new WriteException('A notebook needs a name.');
 		}
-		$this->withLock($userId, function (SyncTarget $c) use ($userId, $folderId, $title) {
+		$this->changeFolder($userId, $folderId, function (array $folder, int $now) use ($title) {
+			$folder['title'] = $title;
+			$folder['user_updated_time'] = $now;
+			return $folder;
+		});
+	}
+
+	/** Moves a notebook with everything in it into another one, or to the top level ($parentId ''), like Folder.moveToFolder(). */
+	public function moveFolder(string $userId, string $folderId, string $parentId): void {
+		if ($parentId !== '') {
+			$this->requireFolder($userId, $parentId);
+		}
+		// Folder.canNestUnder(): not into itself or a notebook below it, that would cut both off the tree.
+		$seen = [];
+		for ($id = $parentId; $id !== '' && !isset($seen[$id]); $id = (string)($this->items->find($userId, $id)['parent_id'] ?? '')) {
+			if ($id === $folderId) {
+				throw new WriteException('A notebook cannot be moved into itself.');
+			}
+			$seen[$id] = true;
+		}
+		$this->changeFolder($userId, $folderId, function (array $folder) use ($userId, $folderId, $parentId) {
+			if ((string)$folder['parent_id'] === $parentId) {
+				return null; // it is there already; a shared notebook at the top must stay shared
+			}
+			$shared = (string)($folder['share_id'] ?? '') !== '';
+			if ($shared && (string)$folder['parent_id'] === '' && $parentId !== '') {
+				throw new WriteException('A shared notebook cannot be moved into another one.', 409);
+			}
+			if ($shared && $parentId === '') {
+				// At the top level it would be taken for a share of its own. The Joplin apps do the same;
+				// they update the items in it at their next sync.
+				$folder['share_id'] = '';
+				unset($this->shareKeys[$userId][$folderId]);
+			}
+			$folder['parent_id'] = $parentId;
+			return $folder;
+		});
+	}
+
+	/** @param callable(array, int): ?array $change gets the current remote notebook and the time of the change; null: leave it */
+	private function changeFolder(string $userId, string $folderId, callable $change): void {
+		$this->requireId($folderId);
+		$this->withLock($userId, function (SyncTarget $c) use ($userId, $folderId, $change) {
 			$raw = $this->clients->withRetry($userId, $c, fn (SyncTarget $cl) => $cl->getItemContent($folderId . '.md'));
 			if ($raw === null) {
 				throw new WriteException('This notebook was deleted in another Joplin app.', 404);
@@ -250,10 +330,13 @@ class WriteService {
 				throw new WriteException('This notebook cannot be changed.', 409);
 			}
 			$now = max($this->now(), (int)$folder['updated_time'] + 1);
-			$folder['title'] = $title;
-			$folder['updated_time'] = $now;
-			$folder['user_updated_time'] = $now;
-			$this->upload($userId, $c, $folder);
+			$changed = $change($folder, $now);
+			if ($changed === null) {
+				$this->storeLocal($userId, $folder);
+				return;
+			}
+			$changed['updated_time'] = $now;
+			$this->upload($userId, $c, $changed);
 		});
 	}
 
@@ -301,6 +384,52 @@ class WriteService {
 			foreach ($ids as $id) {
 				$this->deleteRemote($userId, $c, $id);
 			}
+		});
+	}
+
+	/** Renames a tag. Two tags with the same name are refused, like in the Joplin apps. */
+	public function renameTag(string $userId, string $tagId, string $title): void {
+		$this->requireId($tagId);
+		$title = $this->cleanTitle($title);
+		if ($title === '') {
+			throw new WriteException('A tag needs a name.');
+		}
+		$existing = $this->items->findTagByTitle($userId, $title);
+		if ($existing !== null && $existing['id'] !== $tagId) {
+			throw new WriteException('A tag with this name exists already.', 409);
+		}
+		$this->withLock($userId, function (SyncTarget $c) use ($userId, $tagId, $title) {
+			$raw = $this->clients->withRetry($userId, $c, fn (SyncTarget $cl) => $cl->getItemContent($tagId . '.md'));
+			if ($raw === null) {
+				$this->items->delete($userId, $tagId);
+				throw new WriteException('This tag was deleted in another Joplin app.', 404);
+			}
+			$tag = $this->readRemote($userId, $raw);
+			if ((int)$tag['type_'] !== ItemParser::TYPE_TAG) {
+				throw new WriteException('This tag cannot be changed.', 409);
+			}
+			$now = max($this->now(), (int)$tag['updated_time'] + 1);
+			$tag['title'] = $title;
+			$tag['updated_time'] = $now;
+			$tag['user_updated_time'] = $now;
+			$this->upload($userId, $c, $tag);
+		});
+	}
+
+	/** Removes a tag from all notes and deletes it (Tag.untagAll); the notes stay. */
+	public function deleteTag(string $userId, string $tagId): void {
+		$this->requireId($tagId);
+		$tag = $this->items->find($userId, $tagId);
+		if ($tag === null || (int)$tag['item_type'] !== ItemParser::TYPE_TAG) {
+			throw new WriteException('Tag not found.', 404);
+		}
+		ignore_user_abort(true);
+		$this->withLock($userId, function (SyncTarget $c) use ($userId, $tagId) {
+			foreach ($this->items->tagLinkIds($userId, $tagId) as $id) {
+				$this->keepLock($userId, $c);
+				$this->deleteRemote($userId, $c, $id);
+			}
+			$this->deleteRemote($userId, $c, $tagId);
 		});
 	}
 
@@ -444,20 +573,94 @@ class WriteService {
 			throw new WriteException('Only notes in the trash can be deleted permanently.');
 		}
 		$this->withLock($userId, function (SyncTarget $c) use ($userId, $noteId) {
-			// The cached copy can be older than a restore in another Joplin app: ask the sync target.
-			$raw = $this->clients->withRetry($userId, $c, fn (SyncTarget $cl) => $cl->getItemContent($noteId . '.md'));
-			if ($raw !== null) {
-				// deleted_time stays readable with end-to-end encryption.
-				if ((int)($this->parser->parse($raw)['deleted_time'] ?? 0) === 0) {
-					$this->storeLocal($userId, $this->readRemote($userId, $raw));
-					throw new WriteException('This note was restored in another Joplin app, so it was not deleted.', 409);
+			if (!$this->deleteTrashed($userId, $c, $noteId)) {
+				throw new WriteException('This note was restored in another Joplin app, so it was not deleted.', 409);
+			}
+		});
+	}
+
+	/**
+	 * Deletes everything in the trash for good (emptyTrash() in Joplin), or only the notebook $folderId
+	 * with what is in it. Stops after $seconds, so that a full trash does not run into a time limit:
+	 * the caller goes on while "remaining" is not 0.
+	 *
+	 * @return array{deleted: int, remaining: int}
+	 */
+	public function emptyTrash(string $userId, int $seconds, string $folderId = ''): array {
+		$ids = $this->items->trashedIds($userId);
+		if ($folderId !== '') {
+			$this->requireId($folderId);
+			$ids = $this->trashedBelow($userId, $folderId, $ids);
+		}
+		if ($ids === []) {
+			return ['deleted' => 0, 'remaining' => 0];
+		}
+		ignore_user_abort(true);
+		return $this->withLock($userId, function (SyncTarget $c) use ($userId, $ids, $seconds) {
+			$end = microtime(true) + $seconds;
+			$deleted = 0;
+			foreach ($ids as $i => $id) {
+				if ($i > 0 && microtime(true) > $end) {
+					return ['deleted' => $deleted, 'remaining' => count($ids) - $i];
+				}
+				$this->keepLock($userId, $c);
+				if ($this->deleteTrashed($userId, $c, $id)) {
+					$deleted++;
 				}
 			}
-			foreach ($this->items->noteTagIds($userId, $noteId) as $id) {
-				$this->deleteRemote($userId, $c, $id);
-			}
-			$this->deleteRemote($userId, $c, $noteId);
+			return ['deleted' => $deleted, 'remaining' => 0];
 		});
+	}
+
+	/**
+	 * @param list<string> $trashed ids of everything in the trash
+	 * @return list<string> those in the notebook $folderId, the innermost first, then the notebook itself
+	 */
+	private function trashedBelow(string $userId, string $folderId, array $trashed): array {
+		$trashed = array_fill_keys($trashed, true);
+		$out = [];
+		$walk = function (string $id) use (&$walk, &$out, $userId, &$trashed) {
+			if (!isset($trashed[$id])) {
+				return;
+			}
+			unset($trashed[$id]);
+			foreach ($this->items->children($userId, $id) as $child) {
+				$walk($child['id']);
+			}
+			$out[] = $id;
+		};
+		$walk($folderId);
+		return $out;
+	}
+
+	/**
+	 * Deletes a note (with its tag links) or notebook that is in the trash from the sync target.
+	 * @return bool false if it is not in the trash any more, or is a notebook with something in it that is not
+	 */
+	private function deleteTrashed(string $userId, SyncTarget $c, string $id): bool {
+		// The cached copy can be older than a restore in another Joplin app: ask the sync target.
+		$raw = $this->clients->withRetry($userId, $c, fn (SyncTarget $cl) => $cl->getItemContent($id . '.md'));
+		if ($raw !== null) {
+			// deleted_time stays readable with end-to-end encryption.
+			if ((int)($this->parser->parse($raw)['deleted_time'] ?? 0) === 0) {
+				try {
+					$this->storeLocal($userId, $this->readRemote($userId, $raw));
+				} catch (WriteException) {
+					// E.g. published while encryption is used: the next sync stores it. The others are deleted.
+				}
+				return false;
+			}
+		}
+		foreach ($this->items->children($userId, $id) as $child) {
+			if ($child['deletedTime'] === 0) {
+				return false;
+			}
+		}
+		foreach ($this->items->noteTagIds($userId, $id) as $linkId) {
+			$this->deleteRemote($userId, $c, $linkId);
+		}
+		$this->deleteRemote($userId, $c, $id);
+		return true;
 	}
 
 	/** Sets deleted_time of a note or notebook, based on the current remote version. */
@@ -513,6 +716,11 @@ class WriteService {
 	 * @return T
 	 */
 	private function withLock(string $userId, callable $fn): mixed {
+		if (isset($this->held[$userId])) {
+			// One of several changes, see forEachNote().
+			$this->keepLock($userId, $this->held[$userId]);
+			return $fn($this->held[$userId]);
+		}
 		$client = $this->clients->forUser($userId);
 		$this->requireWritableTarget($userId, $client);
 		$clientId = $this->clientId($userId);
@@ -525,10 +733,11 @@ class WriteService {
 			throw $e;
 		}
 		$this->lockedAt[$userId] = microtime(true);
+		$this->held[$userId] = $client;
 		try {
 			return $fn($client);
 		} finally {
-			unset($this->lockedAt[$userId]);
+			unset($this->lockedAt[$userId], $this->held[$userId]);
 			try {
 				$client->releaseLock(self::LOCK_SYNC, self::LOCK_CLIENT_TYPE, $clientId);
 			} catch (\Throwable) {
@@ -674,6 +883,11 @@ class WriteService {
 		}
 		if (array_key_exists('parentId', $changes)) {
 			$note['parent_id'] = (string)$changes['parentId'];
+			if (!empty($note['is_conflict'])) {
+				// Like Note.moveToFolder(): moved to a notebook, a conflict copy becomes a note of its own.
+				$note['is_conflict'] = 0;
+				$note['conflict_original_id'] = '';
+			}
 		}
 		if (array_key_exists('isTodo', $changes)) {
 			$note['is_todo'] = $changes['isTodo'] ? 1 : 0;

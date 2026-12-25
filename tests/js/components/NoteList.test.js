@@ -175,4 +175,73 @@ describe('NoteList', () => {
 		expect(wrapper.emitted('restore-folder')).toEqual([['old']])
 		wrapper.unmount()
 	})
+
+	describe('selecting several notes', () => {
+		const select = async (props = {}) => {
+			const wrapper = await mountList(props)
+			wrapper.vm.startSelecting()
+			await flushPromises()
+			return wrapper
+		}
+		const click = (wrapper, i, options = {}) => rows(wrapper)[i].find('a').trigger('click', options)
+
+		it('selects with a click instead of opening the note', async () => {
+			const wrapper = await select()
+			await click(wrapper, 0)
+			await click(wrapper, 2)
+			expect(wrapper.vm.picked).toEqual(['a', 'c'])
+			expect(wrapper.emitted('select')).toBeUndefined()
+			expect(wrapper.findAll('.note-list__pick').map((box) => box.element.checked)).toEqual([true, false, true, false])
+			await click(wrapper, 0)
+			expect(wrapper.vm.picked).toEqual(['c'])
+			expect(wrapper.find('.note-list__selection').text()).toContain('1 note selected')
+			wrapper.unmount()
+		})
+
+		it('selects a range with Shift and all notes at once', async () => {
+			const wrapper = await select()
+			await click(wrapper, 3)
+			await click(wrapper, 1, { shiftKey: true })
+			expect([...wrapper.vm.picked].sort()).toEqual(['b', 'c', 'd'])
+			wrapper.vm.pickAll(true)
+			expect(wrapper.vm.picked).toEqual(['a', 'b', 'c', 'd'])
+			wrapper.vm.pickAll(false)
+			expect(wrapper.vm.picked).toEqual([])
+			wrapper.unmount()
+		})
+
+		it('hands the notes to the action, only to-dos for completing', async () => {
+			const wrapper = await select()
+			wrapper.vm.pickAll(true)
+			wrapper.vm.batch('trash')
+			wrapper.vm.batch('complete')
+			expect(wrapper.emitted('batch')).toEqual([['trash', ['a', 'b', 'c', 'd']], ['complete', ['c', 'd']]])
+			wrapper.unmount()
+		})
+
+		it('forgets notes that are not listed any more, and ends with another list', async () => {
+			const wrapper = await select({ heading: 'Work' })
+			wrapper.vm.pickAll(true)
+			await wrapper.setProps({ notes: notes.slice(1) })
+			expect(wrapper.vm.picked).toEqual(['b', 'c', 'd'])
+			await wrapper.setProps({ heading: 'Home' })
+			expect(wrapper.vm.selecting).toBe(false)
+			expect(wrapper.find('.note-list__pick').exists()).toBe(false)
+			wrapper.unmount()
+		})
+	})
+
+	it('shows the progress and the result of a change of several notes', async () => {
+		const wrapper = await mountList({ progress: '20 of 40 notes…', message: { type: 'error', text: '3 of 4 notes were changed.' } })
+		expect(wrapper.find('.note-list__progress').text()).toBe('20 of 40 notes…')
+		expect(wrapper.text()).toContain('3 of 4 notes were changed.')
+		wrapper.unmount()
+	})
+
+	it('offers to delete a notebook in the trash for good', async () => {
+		const wrapper = await mountList({ view: 'trash', trashedFolders: [{ id: 'old', title: 'Old' }] })
+		await wrapper.find('button[aria-label="Delete the notebook Old permanently"]').trigger('click')
+		expect(wrapper.emitted('delete-folder')).toEqual([['old']])
+		wrapper.unmount()
+	})
 })

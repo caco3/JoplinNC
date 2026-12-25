@@ -192,7 +192,7 @@
 					:text="t('This note is locked. Open it in a Joplin app to read or change it.')" />
 				<NcNoteCard v-if="note.isConflict" type="warning">
 					<p>{{ t('This is a conflict copy: the note was changed in two places at the same time, and this version could not be saved over the other one.') }}</p>
-					<p>{{ t('Compare it with the original, copy what you need, then move this copy to the trash.') }}</p>
+					<p>{{ t('Compare it with the original, copy what you need, then move this copy to the trash. Or move it to a notebook to keep it as a note of its own.') }}</p>
 					<NcButton v-if="note.conflictOriginalId" variant="secondary" @click="$emit('open-note', note.conflictOriginalId)">
 						{{ t('Open original note') }}
 					</NcButton>
@@ -275,7 +275,6 @@ import {
 	mdiFolderMoveOutline, mdiFolderOutline, mdiHistory, mdiLinkVariant, mdiMapMarkerOutline, mdiNoteTextOutline,
 	mdiOpenInNew, mdiPaperclip, mdiPencilOutline, mdiTagOutline, mdiTagPlusOutline,
 } from '@mdi/js'
-import { translatePlural } from '@nextcloud/l10n'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActionInput from '@nextcloud/vue/components/NcActionInput'
 import NcActionLink from '@nextcloud/vue/components/NcActionLink'
@@ -290,7 +289,7 @@ import HistoryDialog from './HistoryDialog.vue'
 import NoteEditor from './NoteEditor.vue'
 import { resourceUrl } from '../api.js'
 import { clickedDiagramId, drawioUrl, loadDiagram, markDiagrams, replaceDiagram, saveDiagram } from '../drawio.js'
-import { formatDateTime, formatSize, isOverdue, ITEM_ID_RE, t, toggleTask } from '../util.js'
+import { formatDateTime, formatSize, isOverdue, ITEM_ID_RE, n, t, toggleTask } from '../util.js'
 
 /** Milliseconds without a change in the search before its words are marked. */
 const HIGHLIGHT_DELAY = 250
@@ -410,7 +409,7 @@ export default {
 	},
 	methods: {
 		t,
-		n: (singular, plural, count) => translatePlural('joplinnc', singular, plural, count, { n: count }),
+		n,
 		formatDateTime,
 		formatSize,
 		isOverdue,

@@ -69,4 +69,14 @@ describe('FolderItem', () => {
 		expect(wrapper.emitted('select')).toEqual([['child']])
 		wrapper.unmount()
 	})
+
+	it('passes a new sub-notebook and moving up, also from a sub-notebook', () => {
+		const wrapper = mountItem({ expand: new Set(['root']) })
+		const child = wrapper.findAllComponents(FolderItem).find((c) => c.props('folder').id === 'child')
+		child.vm.$emit('create', 'child')
+		child.vm.$emit('move', 'child')
+		expect(wrapper.emitted('create')).toEqual([['child']])
+		expect(wrapper.emitted('move')).toEqual([['child']])
+		wrapper.unmount()
+	})
 })

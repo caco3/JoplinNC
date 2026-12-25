@@ -419,6 +419,31 @@ async function run(target) {
 	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
 	check('Joplin: notes of the large notebook in the trash', [bulk[0], bulk.at(-1)].every((id) => /deleted_time: [1-9]/.test(joplin(target, 'cat', '-v', id))))
 
+	// Organising: sub-notebooks, moving notebooks, tags, several notes at once, emptying the trash
+	const upper = await nc.post('/api/folders', { title: 'Upper notebook' })
+	const lower = await nc.post('/api/folders', { title: 'Lower notebook', parentId: upper.id })
+	const several = []
+	for (let i = 1; i <= 3; i++) several.push((await nc.post('/api/notes', { parentId: upper.id, title: 'Several ' + i, body: 'Several' })).note?.id)
+	const movedNotes = await nc.post('/api/notes/batch', { ids: several, action: 'move', value: lower.id })
+	const taggedNotes = await nc.post('/api/notes/batch', { ids: several, action: 'addTag', value: 'several' })
+	check('several notes moved and tagged at once', movedNotes.done?.length === 3 && taggedNotes.done?.length === 3, JSON.stringify([movedNotes, taggedNotes]).slice(0, 200))
+	const intoItself = await nc.post(`/api/folders/${upper.id}/move`, { parentId: lower.id })
+	const toTheTop = await nc.post(`/api/folders/${lower.id}/move`, { parentId: '' })
+	check('notebook moved to the top level, not into itself', intoItself.httpStatus === 400 && toTheTop.httpStatus === 200, `${intoItself.httpStatus} ${toTheTop.httpStatus}`)
+	const tagIdOf = async (title) => (await nc.get('/api/folders')).allTags?.find((tag) => tag.title === title)?.id
+	const renamedTag = await nc.put('/api/tags/' + await tagIdOf('several'), { title: 'many' })
+	const deletedTag = await nc.del('/api/tags/' + await tagIdOf('fromnc'))
+	check('tag renamed, another one deleted', renamedTag.httpStatus === 200 && deletedTag.httpStatus === 200 && !(await tagIdOf('fromnc')), `${renamedTag.httpStatus} ${deletedTag.httpStatus}`)
+	const emptied = await nc.post('/api/trash/empty')
+	check('trash emptied', emptied.deleted >= 26 && emptied.remaining === 0 && (await nc.notes('?view=trash')).length === 0, JSON.stringify(emptied))
+	await cliSync(target)
+	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
+	const manyNotes = joplin(target, 'tag', 'list', 'many')
+	check('Joplin: several notes moved and tagged', [1, 2, 3].every((i) => manyNotes.includes('Several ' + i)) && joplin(target, 'cat', '-v', several[0]).includes('parent_id: ' + lower.id), manyNotes)
+	check('Joplin: notebook at the top level', joplin(target, 'ls', '/').includes('Lower notebook'))
+	check('Joplin: deleted tag is gone, its note stays', !joplin(target, 'tag', 'list').includes('fromnc') && joplin(target, 'cat', meeting.id).includes('Meeting notes'))
+	check('Joplin: trash emptied', !joplin(target, 'cat', bulk[0]).includes('Bulk note'))
+
 	// Full re-read (mark and sweep): a local item that is not on the sync target is removed
 	const ghostSource = await nc.noteByTitle('Markdown basics')
 	const ghost = 'deadbeef'.repeat(4)

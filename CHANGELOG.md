@@ -4,6 +4,13 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+- Notebooks: create sub-notebooks and move notebooks into others or to the top level (menu of a notebook)
+- Tags: rename and delete them (menu of a tag)
+- Trash: empty it, or delete a single notebook in it for good
+- Select several notes (list options → Select notes, with Shift for a range) to move, tag, complete, trash, restore or delete them at once
+- A conflict copy that is moved to a notebook becomes a normal note, like in the Joplin apps
+
 ### Fixed
 - Text that could not be saved yet is no longer lost when you go back in the browser, open the same note again, create another note, enter a new password in the settings, a refresh fails, or the notes are locked meanwhile (session expired): the editor stays open, and after unlocking the text is saved.
 - A note deleted for good in another Joplin app while you edit it: your text is saved as a conflict copy, also when a sync removed the note here already.
