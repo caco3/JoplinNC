@@ -199,6 +199,10 @@ template_tags: work, meeting
 ---
 ```
 
+### Reminders
+
+Turn on *Settings → Reminders* to get a Nextcloud notification when a to-do is due: in the browser, and in the Nextcloud apps on your phone and computer. It comes with the next run of Nextcloud's background jobs, so within about 5 minutes with the recommended cron setup. A to-do that reaches Nextcloud only after its due time is not reported. With end-to-end encryption, JoplinNC knows the due time of a to-do that is new or was changed in another Joplin app only after you unlocked your notes once, and the notification has no title while your notes are locked.
+
 ### Admin settings
 
 *Administration settings → Additional settings → JoplinNC*:

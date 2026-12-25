@@ -19,6 +19,7 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 - Templates, compatible with the Joplin plugin: notes with the tag `template` are offered under *New*, with variables such as `{{date}}` and the settings `template_title` and `template_tags`
 - Print a note or save it as PDF (note menu)
 - Duplicate a note with its tags (note menu)
+- **Reminders:** a Nextcloud notification when a to-do is due, in the browser and in the Nextcloud apps (off by default, see Settings → Reminders). Titles of end-to-end encrypted notes are not part of it while they are locked.
 
 ### Fixed
 - Text that could not be saved yet is no longer lost when you go back in the browser, open the same note again, create another note, enter a new password in the settings, a refresh fails, or the notes are locked meanwhile (session expired): the editor stays open, and after unlocking the text is saved.

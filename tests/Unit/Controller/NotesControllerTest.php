@@ -128,7 +128,7 @@ class NotesControllerTest extends ControllerTestCase {
 		$this->items->method('noteCounts')->willReturn(['notes' => 0, 'trash' => 0, 'conflicts' => 0]);
 		$data = $this->controller()->state()->getData();
 		$this->assertFalse($data['configured']);
-		$this->assertSame(['sort' => 'updated', 'order' => '', 'showCompleted' => true, 'todosOnTop' => true], $data['settings']);
+		$this->assertSame(['sort' => 'updated', 'order' => '', 'showCompleted' => true, 'todosOnTop' => true, 'reminders' => false], $data['settings']);
 		$this->assertSame(0, $data['counts']['folders']);
 	}
 
@@ -136,14 +136,14 @@ class NotesControllerTest extends ControllerTestCase {
 		$c = $this->controller();
 		$c->saveSettings(['sort' => 'title', 'showCompleted' => false]);
 		$response = $c->saveSettings(['order' => 'desc']);
-		$this->assertSame(['sort' => 'title', 'order' => 'desc', 'showCompleted' => false, 'todosOnTop' => true], $response->getData()['settings']);
+		$this->assertSame(['sort' => 'title', 'order' => 'desc', 'showCompleted' => false, 'todosOnTop' => true, 'reminders' => false], $response->getData()['settings']);
 		$this->assertSame($response->getData()['settings'], json_decode($this->config['settings'], true));
 		$this->assertNoStore($response);
 	}
 
 	public function testInvalidSettingsFallBackToTheDefaultsAndUnknownOnesAreIgnored(): void {
 		$response = $this->controller()->saveSettings(['sort' => 'random', 'order' => 'sideways', 'todosOnTop' => 0, 'evil' => 'x', 'showCompleted' => 'yes']);
-		$this->assertSame(['sort' => 'updated', 'order' => '', 'showCompleted' => true, 'todosOnTop' => false], $response->getData()['settings']);
+		$this->assertSame(['sort' => 'updated', 'order' => '', 'showCompleted' => true, 'todosOnTop' => false, 'reminders' => false], $response->getData()['settings']);
 		$this->assertArrayNotHasKey('evil', json_decode($this->config['settings'], true));
 	}
 

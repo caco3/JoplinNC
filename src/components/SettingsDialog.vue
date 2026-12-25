@@ -102,6 +102,16 @@
 					:text="t('End-to-end encryption is enabled in Joplin. After syncing, JoplinNC asks for your master password once per session.')" />
 			</form>
 		</NcAppSettingsSection>
+		<NcAppSettingsSection v-if="configured" id="joplinnc-reminders" :name="t('Reminders')">
+			<NcCheckboxRadioSwitch :model-value="reminders"
+				type="switch"
+				@update:model-value="$emit('update:reminders', $event)">
+				{{ t('Notify me when a to-do is due') }}
+			</NcCheckboxRadioSwitch>
+			<p class="connection__hint">
+				{{ t('Nextcloud then sends a notification at the due time, in the browser and in the Nextcloud apps on your phone and computer. If Joplin also reminds you there, you get both.') }}
+			</p>
+		</NcAppSettingsSection>
 		<!-- Only for admins: where the settings for all users are. -->
 		<NcAppSettingsSection v-if="isAdmin" id="joplinnc-admin" :name="t('For all users')">
 			<p class="connection__hint">
@@ -137,8 +147,10 @@ export default {
 		open: { type: Boolean, default: false },
 		/** Saves the text of an open editor; resolves with false if that failed. */
 		saveOpenNote: { type: Function, default: async () => true },
+		/** The user setting: notifications for to-dos that are due. */
+		reminders: { type: Boolean, default: false },
 	},
-	emits: ['update:open', 'changed'],
+	emits: ['update:open', 'update:reminders', 'changed'],
 	data() {
 		return { target: 'joplinserver', serverUrl: '', email: '', password: '', configured: false, saved: null, targetLocked: false, busy: false, error: '', result: null, loading: false }
 	},

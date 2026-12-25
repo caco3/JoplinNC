@@ -49,6 +49,17 @@ describe('SettingsDialog', () => {
 		expect(api.connection).not.toHaveBeenCalled()
 	})
 
+	it('offers reminders once connected, off by default', async () => {
+		await open()
+		expect(document.body.textContent).not.toContain('Notify me when a to-do is due')
+		const wrapper = await open(stored)
+		const box = [...document.body.querySelectorAll('#settings-section_joplinnc-reminders input')].at(-1)
+		expect(box.checked).toBe(false)
+		box.click()
+		await flushPromises()
+		expect(wrapper.emitted('update:reminders')).toEqual([[true]])
+	})
+
 	describe('without a connection', () => {
 		it('offers Connect only', async () => {
 			await open()

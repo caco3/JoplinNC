@@ -101,7 +101,7 @@ class Nextcloud {
 			headers['Content-Type'] = 'application/json'
 			payload = JSON.stringify(body)
 		}
-		const res = await fetchRetry(NC + '/index.php/apps/joplinnc' + path, { method, headers, body: payload, redirect: 'manual' })
+		const res = await fetchRetry(NC + (path.startsWith('/ocs/') ? '' : '/index.php/apps/joplinnc') + path, { method, headers, body: payload, redirect: 'manual' })
 		for (const c of res.headers.getSetCookie()) {
 			const [pair] = c.split(';')
 			const i = pair.indexOf('=')
@@ -119,6 +119,12 @@ class Nextcloud {
 		}
 		data.httpStatus = res.status
 		return data
+	}
+
+	/** JoplinNC's notifications as the browser and the Nextcloud apps get them, in this session. */
+	async notifications() {
+		const list = await this.get('/ocs/v2.php/apps/notifications/api/v2/notifications?format=json')
+		return (list.ocs?.data ?? []).filter((entry) => entry.app === 'joplinnc')
 	}
 
 	get = (path) => this.request('GET', path)
@@ -346,7 +352,7 @@ async function run(target) {
 	const todos = await found('type:todo')
 	check('search: to-dos and other notes', todos.length > 0 && todos.length + (await found('type:note')).length === everything.length, todos.join(', '))
 	const tagged = await found('tag:fromnc')
-	const untagged = await found('-tag:from*')
+	const untagged = await found('-tag:fromn*')
 	check('search: tag, and without the tag', tagged.length > 0 && tagged.length + untagged.length === everything.length && !untagged.includes(tagged[0]), JSON.stringify([tagged, untagged]).slice(0, 200))
 	check('search: title and phrase', JSON.stringify(await found('title:"markdown basics"')) === '["Markdown basics"]' && (await found('title:"basics markdown"')).length === 0)
 	check('search: dates', (await found('updated:day-1')).length > 0 && (await found('created:year+1')).length === 0)
@@ -378,7 +384,7 @@ async function run(target) {
 	check('Joplin: to-do completed', /todo_completed: [1-9]/.test(joplin(target, 'cat', '-v', milk.id)))
 	check('Joplin: note moved', joplin(target, 'cat', '-v', meeting.id).includes('parent_id: ' + nbId))
 	const withProperties = joplin(target, 'cat', '-v', older1.note?.id)
-	check('Joplin: properties of the created note', ['user_created_time: 1000000000000', 'todo_completed: 1200000000000', 'source_url: https://example.com/a', 'latitude: 46.5'].every((line) => withProperties.includes(line)), withProperties)
+	check('Joplin: properties of the created note', ['user_created_time: 2001-09-09T01:46:40.000Z', 'todo_completed: 1200000000000', 'source_url: https://example.com/a', 'latitude: 46.5'].every((line) => withProperties.includes(line)), withProperties)
 	check('Joplin: tag added', joplin(target, 'tag', 'list', 'fromnc').includes('Meeting notes'))
 	check('Joplin: note in trash', /deleted_time: [1-9]/.test(joplin(target, 'cat', '-v', done.id)))
 	check('Joplin: permanently deleted note is gone', !joplin(target, 'cat', trashed.id).includes('To be trashed'))
@@ -475,6 +481,21 @@ async function run(target) {
 	check('Joplin: notebook at the top level', joplin(target, 'ls', '/').includes('Lower notebook'))
 	check('Joplin: deleted tag is gone, its note stays', !joplin(target, 'tag', 'list').includes('fromnc') && joplin(target, 'cat', meeting.id).includes('Meeting notes'))
 	check('Joplin: trash emptied', !joplin(target, 'cat', bulk[0]).includes('Bulk note'))
+
+	// Reminders: a notification for a to-do that becomes due, gone once the to-do is completed
+	const reminderJob = JSON.parse(occ('background-job:list', '--class', 'OCA\\JoplinNC\\BackgroundJob\\ReminderJob', '--output', 'json'))[0]?.id
+	const remind = () => occ('background-job:execute', '--force-execute', String(reminderJob))
+	const turnedOn = await nc.post('/api/settings', { settings: { reminders: true } })
+	remind()
+	const dueNote = (await nc.post('/api/notes', { parentId: top.id, title: 'Water the plants', isTodo: true, todoDue: Date.now() + 1000 })).note
+	await sleep(1500)
+	remind()
+	remind()
+	const reminders = await nc.notifications()
+	check('reminder: one notification with title and link', turnedOn.settings?.reminders && reminders.length === 1 && reminders[0].subject === 'Due: Water the plants' && reminders[0].link.endsWith('/apps/joplinnc/#/all/note/' + dueNote?.id), JSON.stringify([reminderJob, turnedOn, reminders]))
+	if (cfg.e2ee) check('reminder: a session that is not unlocked sees no title', (await new Nextcloud().notifications())[0]?.subject === 'A to-do is due')
+	await nc.put('/api/notes/' + dueNote?.id, { baseUpdatedTime: dueNote?.baseUpdatedTime, todoCompleted: true })
+	check('reminder: gone when the to-do is completed', (await nc.notifications()).length === 0)
 
 	// Full re-read (mark and sweep): a local item that is not on the sync target is removed
 	const ghostSource = await nc.noteByTitle('Markdown basics')

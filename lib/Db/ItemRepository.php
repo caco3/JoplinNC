@@ -821,6 +821,26 @@ class ItemRepository {
 	}
 
 	/**
+	 * To-dos to remind of: not completed, due after $after and at $until at the latest (ms), first due first.
+	 * @return list<array{id: string, due: int}>
+	 */
+	public function dueTodos(string $userId, int $after, int $until, int $limit): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('item_id', 'todo_due')->from(self::TABLE)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->eq('item_type', $qb->createNamedParameter(ItemParser::TYPE_NOTE, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('is_todo', $qb->createNamedParameter(1, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('todo_completed', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('deleted_time', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('is_conflict', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gt('todo_due', $qb->createNamedParameter($after, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lte('todo_due', $qb->createNamedParameter($until, IQueryBuilder::PARAM_INT)))
+			->orderBy('todo_due')
+			->setMaxResults($limit);
+		return array_map(fn ($row) => ['id' => (string)$row['item_id'], 'due' => (int)$row['todo_due']], $qb->executeQuery()->fetchAll());
+	}
+
+	/**
 	 * Notes and notebooks directly inside a notebook, trashed or not.
 	 * @return list<array{id: string, type: int, deletedTime: int, sharedInClear: bool}>
 	 */

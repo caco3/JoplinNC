@@ -202,7 +202,11 @@
 				@select-folder="select({ kind: 'folder', id: $event })" />
 		</NcAppContent>
 
-		<SettingsDialog v-model:open="showConnection" :save-open-note="saveEditor" @changed="onConnectionChanged" />
+		<SettingsDialog v-model:open="showConnection"
+			:save-open-note="saveEditor"
+			:reminders="settings.reminders"
+			@update:reminders="saveSettings({ reminders: $event })"
+			@changed="onConnectionChanged" />
 
 		<NcDialog v-if="showMove"
 			:name="moveSubject.kind === 'folder' ? t('Move notebook') : t('Move to notebook')"
@@ -315,7 +319,7 @@ export default {
 				counts: { notes: 0, trash: 0, conflicts: 0 },
 				settings: {},
 			},
-			settings: { sort: 'updated', order: '', showCompleted: true, todosOnTop: true },
+			settings: { sort: 'updated', order: '', showCompleted: true, todosOnTop: true, reminders: false },
 			folders: [],
 			tags: [],
 			allTags: [],
@@ -648,7 +652,7 @@ export default {
 		},
 		async saveSettings(settings) {
 			this.settings = { ...this.settings, ...settings }
-			this.loadNotes()
+			if (!('reminders' in settings)) this.loadNotes() // the others change the list
 			try {
 				this.settings = (await api.saveSettings(this.settings)).settings
 			} catch (e) {

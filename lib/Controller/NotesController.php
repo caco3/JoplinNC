@@ -41,6 +41,7 @@ class NotesController extends Controller {
 		'order' => '',
 		'showCompleted' => true,
 		'todosOnTop' => true,
+		'reminders' => false,
 	];
 
 	/** The longest note list a browser can ask for. */
