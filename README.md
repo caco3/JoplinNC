@@ -44,7 +44,7 @@ JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcl
 - Notes rendered with Joplin's own renderer: Markdown, tables, code highlighting, math (KaTeX), checklists, images and attachments
 - Search across all notes, with matches highlighted in the note, the search filters of the Joplin apps (see [Searching](#searching)), and the text Joplin recognised in images and PDFs
 - Sorting, to-dos with due dates, tags, Conflicts and Trash views
-- Markdown editor (CodeMirror) with live preview; saves automatically, and merges what you change in another Joplin app meanwhile
+- Markdown editor (CodeMirror) with a formatting toolbar, find and replace, and live preview; saves automatically, and merges what you change in another Joplin app meanwhile
 - Create notes, to-dos, notebooks and sub-notebooks; rename notebooks and move them into others; tick checklist items in the rendered note
 - Add, remove, rename and delete tags; attach files and images (button, paste or drag and drop)
 - draw.io diagrams: create them in the editor, click a diagram to change it. Compatible with the Joplin draw.io plugin, so the diagrams can also be edited in Joplin desktop

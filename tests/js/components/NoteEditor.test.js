@@ -19,7 +19,7 @@ vi.mock('../../../src/editor.js', () => ({
 		fake = {
 			doc, placeholder, line: '', selection: '',
 			focus: vi.fn(), destroy: vi.fn(), insert: vi.fn(), replaceAll: vi.fn(),
-			mergeText: vi.fn((text) => change(text)),
+			mergeText: vi.fn((text) => change(text)), format: vi.fn(), find: vi.fn(),
 			currentLine() {
 				return this.line
 			},
@@ -248,6 +248,34 @@ describe('NoteEditor', () => {
 			await flushPromises()
 			expect(api.updateNote).toHaveBeenCalledWith('n1', expect.objectContaining({ body: 'last words' }))
 			expect(fake.destroy).toHaveBeenCalled()
+		})
+	})
+
+	describe('the formatting toolbar', () => {
+		const press = (wrapper, label) => wrapper.find(`[role=toolbar] button[aria-label="${label}"]`).trigger('click')
+
+		it('runs the commands of the editor', async () => {
+			const wrapper = await edit()
+			await press(wrapper, 'Bold')
+			await press(wrapper, 'Checklist')
+			expect(fake.format.mock.calls).toEqual([['bold'], ['check']])
+			await press(wrapper, 'Find and replace')
+			expect(fake.find).toHaveBeenCalledTimes(1)
+			expect(wrapper.find('[role=toolbar] button[aria-label=Bold]').attributes('title')).toBe('Bold (Ctrl+B)')
+		})
+
+		it('is hidden while only the preview is shown', async () => {
+			const wrapper = await edit()
+			wrapper.vm.layout = 'preview'
+			await wrapper.vm.$nextTick()
+			expect(wrapper.find('[role=toolbar]').isVisible()).toBe(false)
+		})
+
+		it('has only commands the editor knows', async () => {
+			const { COMMANDS } = await import('../../../src/format.js')
+			const wrapper = await edit()
+			expect(wrapper.vm.formats.map((f) => f.command).filter((c) => c !== 'find')).toEqual(expect.arrayContaining(Object.keys(COMMANDS)))
+			expect(wrapper.vm.formats).toHaveLength(Object.keys(COMMANDS).length + 1)
 		})
 	})
 

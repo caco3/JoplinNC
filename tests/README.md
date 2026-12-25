@@ -123,11 +123,13 @@ All test data is invented. Never add real notes.
 
 **api.test.js**: app routes and query parameters; server errors become an Error with message and status; network errors (status 0); attachment upload as a form
 
-**editor.test.js**: text and change events; placeholder; replace all (counting only real changes); merged text taken over without moving the cursor or adding it to the undo history; pasted files handed to the caller, pasted text left to the editor
+**editor.test.js**: text and change events; placeholder; replace all (counting only real changes); merged text taken over without moving the cursor or adding it to the undo history; pasted files handed to the caller, pasted text left to the editor; formatting with the keyboard, not also triggering shortcuts of Nextcloud; find and replace
 
 **revisions.test.js**: same JSON format as Joplin; empty and legacy patches; each version rebuilt from its parent chain; missing parent (history limit); encrypted revisions and their descendants marked; diff against the newest revision; nothing saved when unchanged; first revision of a note
 
 **drawio.test.js**: links written like the Joplin draw.io plugin; diagrams found but not other images; only links to the edited diagram replaced; resource id of a clicked diagram
+
+**format.test.js**: every formatting command on a selection, a word or an empty line, and taken back; bold and italic together; lists changed into other lists
 
 **merge.test.js**: changes in different lines merged, in the same or neighbouring lines and next to equal lines not; random edits (no line lost or restored); title and body on their own; saving: once, on top of the other version, as a conflict copy, giving up when the note keeps changing
 
@@ -146,7 +148,7 @@ All test data is invented. Never add real notes.
 - *DiagramDialog*: draw.io protocol (init, save, export, exit), SVG or PNG, errors on saving, messages from other origins or windows ignored, Escape
 - *SettingsDialog*: three kinds of target, connect / test and save / disconnect, locked fields after the first sync, http:// warning, folder defaults, "this Nextcloud" for WebDAV, administration link for admins only
 - *NoteView*: states (loading, error, none selected, editor), rendering in a sandboxed frame without scripts, plain-text fallback, outdated renderings ignored, header (notebook, tags, due date, source only for http(s), location), read-only trash and conflict copies, attachments and backlinks, due date, restoring a version, clicks in the rendered note (Markdown tasks only, attachments, note links, web links, anchors, malformed ids), diagrams (open, save, failure), search highlighting (literal words, no pattern, after a pause)
-- *NoteEditor*: autosave after a pause, one save at a time, save on closing, retry and the Done button staying open on errors, merging with changes made elsewhere, conflicts, deleted notes, old text saved to the history first, uploads and links, links to notes, diagrams, preview (layouts, pause, clicks), warning when leaving with unsaved text
+- *NoteEditor*: autosave after a pause, one save at a time, save on closing, retry and the Done button staying open on errors, merging with changes made elsewhere, conflicts, deleted notes, old text saved to the history first, uploads and links, links to notes, diagrams, the formatting toolbar, preview (layouts, pause, clicks), warning when leaving with unsaved text
 - *App*: loading, address (`#/folder/…/note/…`) read and written, the back button, list queries per view, search pause, settings, notebooks (create, rename, move, trash, restore, expand), tags (rename, delete), several notes at once in small batches, emptying the trash, opening notes (last one wins), sync rounds and errors, sync on focus, locking and unlocking, every change of a note (update, conflict, trash, restore, delete, tags, move), connection changes; the page shells of `@nextcloud/vue` and the child components are stubbed
 
 ## Integration tests (`tests/integration/`)
