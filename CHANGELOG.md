@@ -4,6 +4,9 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+- Moving notes and notebooks, also to the trash and back, no longer changes the modification date you see, like in the Joplin apps.
+
 ### Changed
 - The Integration workflow cancels the run of an older commit when a newer one is pushed to the same branch, and does not run for commits that only change Markdown files or `docs/`.
 

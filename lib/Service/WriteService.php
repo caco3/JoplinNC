@@ -117,7 +117,10 @@ class WriteService {
 
 			$now = max($this->now(), (int)$remote['updated_time'] + 1);
 			$mine['updated_time'] = $now;
-			$mine['user_updated_time'] = $now;
+			if (array_diff_key($changes, ['parentId' => true, 'deleted' => true]) !== []) {
+				// Moving a note, also to the trash and back, keeps the date the user sees, like in Joplin.
+				$mine['user_updated_time'] = $now;
+			}
 			$this->upload($userId, $c, $mine);
 			return ['id' => $noteId, 'conflictId' => ''];
 		});
@@ -427,7 +430,6 @@ class WriteService {
 		$now = max($this->now(), (int)$item['updated_time'] + 1);
 		$item['deleted_time'] = $deletedTime;
 		$item['updated_time'] = $now;
-		$item['user_updated_time'] = $now;
 		$this->upload($userId, $c, $item);
 	}
 
