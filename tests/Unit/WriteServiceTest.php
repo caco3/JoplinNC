@@ -193,6 +193,44 @@ class WriteServiceTest extends TestCase {
 		$this->assertSame([], $this->calls);
 	}
 
+	public function testTheTextOfALockedNoteIsNotChanged(): void {
+		$name = NoteText::id('a') . '.md';
+		$this->remoteNote('a', 'Secret', self::BASE, 'JED01000022cipher');
+		$this->remote[$name] = str_replace("\ntype_: 1", "\nis_locked: 1\ntype_: 1", $this->remote[$name]);
+		foreach ([self::BASE, self::BASE - 1] as $base) {
+			try {
+				$this->service()->updateNote(self::USER, NoteText::id('a'), ['body' => 'typed'], $base);
+				$this->fail('expected a WriteException');
+			} catch (WriteException $e) {
+				$this->assertSame(409, $e->getHttpStatus());
+			}
+		}
+		$this->assertCount(1, $this->remote, 'no conflict copy in clear either');
+		$this->assertSame('JED01000022cipher', $this->remoteParsed(NoteText::id('a'))['body']);
+
+		// Moving it or marking it as a to-do leaves the text alone.
+		$this->service()->updateNote(self::USER, NoteText::id('a'), ['isTodo' => true], null);
+		$note = $this->remoteParsed(NoteText::id('a'));
+		$this->assertSame(['JED01000022cipher', 1, 1], [$note['body'], (int)$note['is_locked'], (int)$note['is_todo']]);
+	}
+
+	public function testNothingIsWrittenToDataThatNeedsANewerJoplin(): void {
+		$this->remoteNote('a', 'N', self::BASE, 'x');
+		foreach (['3.7.0', '3.0.0', '', null] as $version) {
+			$this->info = ['version' => 3, 'appMinVersion' => $version];
+			$this->assertSame('', $this->service()->updateNote(self::USER, NoteText::id('a'), ['isTodo' => true], null)['conflictId']);
+		}
+		$this->info = ['version' => 3, 'appMinVersion' => '3.10.0'];
+		$this->calls = [];
+		try {
+			$this->service()->updateNote(self::USER, NoteText::id('a'), ['body' => 'y'], self::BASE);
+			$this->fail('expected a WriteException');
+		} catch (WriteException $e) {
+			$this->assertSame(409, $e->getHttpStatus());
+		}
+		$this->assertSame([], $this->calls);
+	}
+
 	public function testLockHeldByAnUpgradeIsReported(): void {
 		$this->remoteNote('a', 'Shopping', self::BASE);
 		$this->lockError = new JoplinServerException('locked', 409);

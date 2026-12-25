@@ -38,7 +38,7 @@
 						{{ note.title || t('Untitled') }}
 					</h2>
 					<NcLoadingIcon v-if="busy" :size="20" />
-					<NcButton v-if="!readonly"
+					<NcButton v-if="!readonly && !note.isLocked"
 						variant="secondary"
 						:disabled="busy"
 						@click="$emit('edit')">
@@ -98,7 +98,7 @@
 								{{ t('Delete permanently') }}
 							</NcActionButton>
 						</template>
-						<NcActionButton :close-after-click="true" @click="showHistory = true">
+						<NcActionButton v-if="!note.isLocked" :close-after-click="true" @click="showHistory = true">
 							<template #icon>
 								<NcIconSvgWrapper :path="mdiHistory" />
 							</template>
@@ -187,6 +187,9 @@
 				<NcNoteCard v-if="note.deletedTime"
 					type="info"
 					:text="t('This note is in the trash since {date}.', { date: formatDateTime(note.deletedTime) })" />
+				<NcNoteCard v-if="note.isLocked"
+					type="info"
+					:text="t('This note is locked. Open it in a Joplin app to read or change it.')" />
 				<NcNoteCard v-if="note.isConflict" type="warning">
 					<p>{{ t('This is a conflict copy: the note was changed in two places at the same time, and this version could not be saved over the other one.') }}</p>
 					<p>{{ t('Compare it with the original, copy what you need, then move this copy to the trash.') }}</p>

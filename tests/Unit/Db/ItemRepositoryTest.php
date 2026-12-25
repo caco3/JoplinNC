@@ -125,6 +125,15 @@ class ItemRepositoryTest extends TestCase {
 		$this->assertSame('0', $row['e2ee']);
 	}
 
+	public function testTheCipherTextOfALockedNoteIsNotShown(): void {
+		$id = $this->note(5, 'Diary', 'JED01000022cipher', ['is_locked' => 1]);
+		$this->assertSame('JED01000022cipher', $this->repo->find(self::USER, $id)['body']);
+		$note = $this->repo->note(self::USER, $id);
+		$this->assertSame([true, '', 'Diary'], [$note['isLocked'], $note['body'], $note['title']]);
+		$this->assertSame('', $this->repo->notes(self::USER, [])[0]['excerpt']);
+		$this->assertFalse($this->repo->note(self::USER, $this->note(6, 'Open', 'text'))['isLocked']);
+	}
+
 	public function testOtherItemsHaveNoExcerptOrLinks(): void {
 		$id = $this->folder(1, 'Work');
 		$row = $this->repo->find(self::USER, $id);
