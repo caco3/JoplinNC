@@ -51,11 +51,13 @@ class EditController extends Controller {
 	/**
 	 * Only the given fields change. $baseUpdatedTime: the note version the user edited
 	 * (its "baseUpdatedTime" from GET /api/notes/{id}); needed for title/body changes.
+	 * $merge: if the text was changed elsewhere since then, save nothing and answer
+	 * "changedElsewhere" with that version, so that the browser can merge (see src/merge.js).
 	 */
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'PUT', url: '/api/notes/{id}', requirements: ['id' => '[a-f0-9]{32}'])]
 	public function updateNote(string $id, ?int $baseUpdatedTime = null, ?string $title = null, ?string $body = null,
-		?string $parentId = null, ?bool $isTodo = null, ?bool $todoCompleted = null, ?int $todoDue = null): JSONResponse {
+		?string $parentId = null, ?bool $isTodo = null, ?bool $todoCompleted = null, ?int $todoDue = null, bool $merge = false): JSONResponse {
 		$changes = array_filter([
 			'title' => $title, 'body' => $body, 'parentId' => $parentId, 'isTodo' => $isTodo,
 			'todoCompleted' => $todoCompleted, 'todoDue' => $todoDue,
@@ -66,7 +68,7 @@ class EditController extends Controller {
 		if (($title !== null || $body !== null) && $baseUpdatedTime === null) {
 			return $this->error('baseUpdatedTime is required when changing title or body.', Http::STATUS_BAD_REQUEST);
 		}
-		return $this->run(fn (string $uid) => $this->noteResult($uid, $this->writer->updateNote($uid, $id, $changes, $baseUpdatedTime)));
+		return $this->run(fn (string $uid) => $this->noteResult($uid, $this->writer->updateNote($uid, $id, $changes, $baseUpdatedTime, $merge)));
 	}
 
 	/**
@@ -234,7 +236,7 @@ class EditController extends Controller {
 		return [
 			'note' => $result['id'] !== '' ? $this->items->note($uid, $result['id']) : null,
 			'conflictId' => $result['conflictId'],
-		];
+		] + (isset($result['changedElsewhere']) ? ['changedElsewhere' => true] : []);
 	}
 
 	/** Saves the current version of a note to its history; see WriteService::saveRevision(). */

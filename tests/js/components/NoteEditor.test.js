@@ -19,6 +19,7 @@ vi.mock('../../../src/editor.js', () => ({
 		fake = {
 			doc, placeholder, line: '', selection: '',
 			focus: vi.fn(), destroy: vi.fn(), insert: vi.fn(), replaceAll: vi.fn(),
+			mergeText: vi.fn((text) => change(text)),
 			currentLine() {
 				return this.line
 			},
@@ -126,7 +127,7 @@ describe('NoteEditor', () => {
 			expect(api.updateNote).not.toHaveBeenCalled()
 			await vi.advanceTimersByTimeAsync(1000)
 			expect(api.updateNote).toHaveBeenCalledTimes(1)
-			expect(api.updateNote).toHaveBeenCalledWith('n1', { baseUpdatedTime: note.baseUpdatedTime, title: 'My note', body: 'one two' })
+			expect(api.updateNote).toHaveBeenCalledWith('n1', { baseUpdatedTime: note.baseUpdatedTime, title: 'My note', body: 'one two', merge: true })
 			expect(wrapper.find('[role=status]').text()).toBe('Saved')
 			expect(wrapper.emitted('saved')[0][0].baseUpdatedTime).toBe(2000)
 		})
@@ -184,6 +185,41 @@ describe('NoteEditor', () => {
 			await wrapper.vm.save()
 			expect(wrapper.emitted('conflict')).toEqual([[{ conflictId: 'c1', note: { id: 'n1' } }]])
 			expect(wrapper.emitted('saved')).toBeUndefined()
+		})
+
+		it('merges what was changed elsewhere, also with text typed while saving', async () => {
+			const base = { ...note, body: 'a\nb\nc\nd\ne' }
+			api.updateNote.mockImplementationOnce(async () => {
+				onChange('A\nb\nc typed\nd\ne')
+				return { changedElsewhere: true, note: { ...base, title: 'Theirs', body: 'a\nb\nc\nd\nE', baseUpdatedTime: 3000 } }
+			})
+			const wrapper = await edit({ note: base })
+			await type(wrapper, 'A\nb\nc\nd\ne')
+			await wrapper.vm.save()
+			await flushPromises()
+			const merged = { title: 'Theirs', body: 'A\nb\nc typed\nd\nE' }
+			expect(api.updateNote).toHaveBeenCalledTimes(2)
+			expect(api.updateNote.mock.calls[1][1]).toEqual({ ...merged, baseUpdatedTime: 3000, merge: true })
+			expect(fake.mergeText).toHaveBeenCalledWith(merged.body)
+			expect(wrapper.vm.title).toBe('Theirs')
+			expect(wrapper.vm.dirty).toBe(false)
+			expect(wrapper.find('[role=status]').text()).toBe('Saved, with changes from another Joplin app')
+			expect(wrapper.emitted('conflict')).toBeUndefined()
+		})
+
+		it('keeps the merged text when saving it fails, and tries again on top of the other version', async () => {
+			const base = { ...note, body: 'a\nb\nc' }
+			api.updateNote
+				.mockResolvedValueOnce({ changedElsewhere: true, note: { ...base, body: 'a\nb\nC', baseUpdatedTime: 3000 } })
+				.mockRejectedValueOnce(new Error('offline'))
+			const wrapper = await edit({ note: base })
+			await type(wrapper, 'A\nb\nc')
+			await wrapper.vm.save()
+			expect(wrapper.vm.dirty).toBe(true)
+			expect(wrapper.vm.body).toBe('A\nb\nC')
+			await wrapper.vm.save()
+			expect(api.updateNote.mock.calls[2][1]).toMatchObject({ body: 'A\nb\nC', baseUpdatedTime: 3000 })
+			expect(wrapper.vm.dirty).toBe(false)
 		})
 
 		it('saves only once for several callers at the same time, and again for text typed meanwhile', async () => {

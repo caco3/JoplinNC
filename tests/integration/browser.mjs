@@ -210,6 +210,24 @@ export async function browserChecks({ check, nc, user, password, occ, folderId, 
 		await clickText('.note-editor button', 'Done')
 		await sleep(1500)
 
+		// Two versions of a note: changes in different lines are merged in the open editor
+		const shared = (await api('POST', '/api/notes', { parentId: folderId, title: 'Edited twice', body: 'first\nsecond\nthird' })).note
+		await go(`#/all/note/${shared.id}`)
+		await openEditor()
+		await page.click('.cm-content .cm-line')
+		await page.keyboard.press('Home')
+		await api('PUT', '/api/notes/' + shared.id, { baseUpdatedTime: shared.baseUpdatedTime, body: 'first\nsecond\nthird, changed elsewhere' })
+		await page.keyboard.type('my ')
+		await page.waitForFunction(() => document.querySelector('.note-editor__status')?.textContent.includes('changes from another'), { timeout: 15000 }).catch(() => {})
+		await page.keyboard.type('own ')
+		const twice = await page.$$eval('.cm-content .cm-line', (lines) => lines.map((l) => l.textContent).join('|'))
+		check('browser: a change made elsewhere is merged into the open editor, the cursor stays', twice === 'my own first|second|third, changed elsewhere', twice)
+		await clickText('.note-editor button', 'Done')
+		// The editor closes once everything is saved.
+		await page.waitForFunction(() => !document.querySelector('.note-editor'), { timeout: 20000 }).catch(() => {})
+		const savedTwice = (await api('GET', '/api/notes/' + shared.id)).note?.body
+		check('browser: both changes are saved', savedTwice === 'my own first\nsecond\nthird, changed elsewhere', savedTwice)
+
 		// Only the first notes of a long list
 		const fakeNote = (i) => ({ id: String(i).repeat(32).slice(0, 32), parentId: folderId, title: 'Listed ' + i, excerpt: '', createdTime: 1, updatedTime: 1, userUpdatedTime: 1, isTodo: false, todoCompleted: 0, todoDue: 0, isConflict: false, deletedTime: 0 })
 		fakes = [[/\/api\/notes(\?|$)/, 'GET', { body: { notes: [fakeNote(1), fakeNote(2)], truncated: true } }]]

@@ -40,6 +40,28 @@ describe('createEditor', () => {
 		expect(onChange).toHaveBeenCalledTimes(1)
 	})
 
+	it('takes over merged text without moving the cursor or adding it to the undo history', () => {
+		const onChange = vi.fn()
+		const { editor, parent } = make('one\ntwo\nthree', onChange)
+		editor.insert('my ')
+		editor.mergeText('my one\ntwo\nTHREE')
+		expect(onChange).toHaveBeenLastCalledWith('my one\ntwo\nTHREE')
+		editor.insert('own ')
+		expect(editor.getText()).toBe('my own one\ntwo\nTHREE')
+		const undo = () => parent.querySelector('.cm-content').dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', keyCode: 90, ctrlKey: true, bubbles: true, cancelable: true }))
+		undo()
+		undo()
+		expect(editor.getText()).toBe('one\ntwo\nTHREE')
+		editor.mergeText('one\ntwo\nTHREE')
+		expect(onChange).toHaveBeenLastCalledWith('one\ntwo\nTHREE')
+	})
+
+	it('takes over text with Windows line ends without extra lines', () => {
+		const { editor } = make('one\r\ntwo\r\nthree', () => {})
+		editor.mergeText('one\r\nTWO\r\nthree\r\n')
+		expect(editor.getText()).toBe('one\nTWO\nthree\n')
+	})
+
 	it('hands pasted files to the caller', () => {
 		const onFiles = vi.fn()
 		const { parent } = make('', () => {}, onFiles)

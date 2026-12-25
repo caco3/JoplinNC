@@ -182,6 +182,7 @@ OC.L10N.register(
 		"Retry": "Erneut versuchen",
 		"Save": "Speichern",
 		"Saved": "Gespeichert",
+		"Saved, with changes from another Joplin app": "Gespeichert, mit Änderungen aus einer anderen Joplin-App",
 		"Saving the diagram…": "Diagramm wird gespeichert …",
 		"Saving…": "Wird gespeichert …",
 		"Search all notes": "Alle Notizen durchsuchen",

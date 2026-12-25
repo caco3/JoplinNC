@@ -256,10 +256,12 @@ import PromptDialog from './components/PromptDialog.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import UnlockView from './components/UnlockView.vue'
 import { api } from './api.js'
+import { saveMerging } from './merge.js'
 import { formatRelative, n, t } from './util.js'
 
 /** Sync again when the tab regains focus and the last sync is older than this. */
 const FOCUS_SYNC_AFTER_MS = 60 * 1000
+
 /** Notes listed at first, and how many more "Show more" adds. */
 const NOTE_LIMIT = 1000
 
@@ -740,13 +742,22 @@ export default {
 		async updateNote(changes) {
 			const id = this.note?.id
 			if (!id) return
-			const result = await this.write(() => api.updateNote(id, changes))
+			const result = await this.write(() => this.sendChanges(changes))
 			if (!result) return
 			if (result.conflictId) {
 				this.onConflict({ conflictId: result.conflictId, note: result.note })
 			} else if (this.selectedNoteId === id) {
 				this.note = result.note
 			}
+		},
+		/** Changes the open note; a new title or body is merged with changes made elsewhere meanwhile. */
+		sendChanges(changes) {
+			const base = this.note
+			// Merging needs the version the new text comes from.
+			if (changes.baseUpdatedTime !== base.baseUpdatedTime) return api.updateNote(base.id, changes)
+			return saveMerging(base.id, base, () => changes, (merged) => {
+				changes = { ...changes, ...merged }
+			})
 		},
 		/**
 		 * Like updateNote(), for callers that must know the outcome (the draw.io dialog):
@@ -755,7 +766,7 @@ export default {
 		async saveNoteChanges(changes) {
 			const id = this.note?.id
 			if (!id) throw new Error(t('No note selected'))
-			const result = await api.updateNote(id, changes)
+			const result = await this.sendChanges(changes)
 			if (result.conflictId) {
 				this.onConflict({ conflictId: result.conflictId, note: result.note })
 				throw new Error(t('This note was changed in another Joplin app. Your version was saved as a conflict copy (see "Conflicts").'))

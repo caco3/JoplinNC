@@ -3,9 +3,10 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
-import { EditorState } from '@codemirror/state'
+import { EditorState, Transaction } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, keymap, placeholder } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
+import { textChanges } from './merge.js'
 
 const markdownStyle = HighlightStyle.define([
 	{ tag: tags.heading1, fontSize: '1.5em', fontWeight: 'bold' },
@@ -100,6 +101,12 @@ export function createEditor(parent, doc, onChange, placeholderText, onFiles = (
 				.filter((c) => c.insert !== text.slice(c.from, c.to))
 			if (changes.length) view.dispatch({ changes })
 			return changes.length
+		},
+		/** Takes over changes made elsewhere: the cursor stays, and undo only takes back what was typed here. */
+		mergeText(text) {
+			// The editor has "\n" as line end, whatever the note has: "\r" would become a line of its own.
+			const changes = textChanges(view.state.doc.toString(), text.replace(/\r\n?/g, '\n'))
+			if (changes.length) view.dispatch({ changes, annotations: Transaction.addToHistory.of(false) })
 		},
 		focus: () => view.focus(),
 		destroy: () => view.destroy(),

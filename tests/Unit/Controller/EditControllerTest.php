@@ -119,6 +119,7 @@ class EditControllerTest extends ControllerTestCase {
 	public function testAConflictCopyIsReportedWithItsId(): void {
 		$this->writer->method('updateNote')->willReturn(['id' => self::NOTE, 'conflictId' => self::TAG]);
 		$data = $this->controller()->updateNote(self::NOTE, 5, 'x')->getData();
+		$this->assertArrayNotHasKey('changedElsewhere', $data);
 		$this->assertSame(self::TAG, $data['conflictId']);
 	}
 
@@ -372,5 +373,13 @@ class EditControllerTest extends ControllerTestCase {
 		$this->assertSame(['id' => self::TAG], $this->controller()->deleteTag(self::TAG)->getData());
 		$this->assertSame(['id' => self::FOLDER], $this->controller()->moveFolder(self::FOLDER, '')->getData());
 		$this->assertSame(['deleted' => 3, 'remaining' => 1], $this->controller()->emptyTrash()->getData());
+	}
+
+	public function testABrowserThatCanMergeGetsTheOtherVersion(): void {
+		$this->writer->expects($this->once())->method('updateNote')->with(self::USER, self::NOTE, ['body' => 'x'], 5, true)
+			->willReturn(['id' => self::NOTE, 'conflictId' => '', 'changedElsewhere' => true]);
+		$data = $this->controller()->updateNote(self::NOTE, 5, null, 'x', merge: true)->getData();
+		$this->assertTrue($data['changedElsewhere']);
+		$this->assertSame('The note', $data['note']['title']);
 	}
 }

@@ -82,16 +82,18 @@ class WriteService {
 	 *
 	 * @param array{title?: string, body?: string, parentId?: string, isTodo?: bool,
 	 *              todoCompleted?: bool, todoDue?: int, deleted?: bool} $changes
-	 * @return array{id: string, conflictId: string} conflictId is set when the user's version
-	 *         was saved as a conflict copy because the note had been changed elsewhere
+	 * @param bool $merge the browser can merge: when the text was changed elsewhere, save nothing and tell
+	 * @return array{id: string, conflictId: string, changedElsewhere?: true} conflictId is set when the
+	 *         user's version was saved as a conflict copy because the note had been changed elsewhere;
+	 *         changedElsewhere: nothing was saved, the other version is in the local copy now ($merge)
 	 */
-	public function updateNote(string $userId, string $noteId, array $changes, ?int $baseUpdatedTime): array {
+	public function updateNote(string $userId, string $noteId, array $changes, ?int $baseUpdatedTime, bool $merge = false): array {
 		$this->requireId($noteId);
 		if (isset($changes['parentId'])) {
 			$this->requireFolder($userId, (string)$changes['parentId']);
 		}
 
-		return $this->withLock($userId, function (SyncTarget $c) use ($userId, $noteId, $changes, $baseUpdatedTime) {
+		return $this->withLock($userId, function (SyncTarget $c) use ($userId, $noteId, $changes, $baseUpdatedTime, $merge) {
 			$raw = $this->clients->withRetry($userId, $c, fn (SyncTarget $cl) => $cl->getItemContent($noteId . '.md'));
 			$local = $this->items->find($userId, $noteId);
 
@@ -122,6 +124,10 @@ class WriteService {
 			$remoteChanged = $baseUpdatedTime !== null && (int)$remote['updated_time'] !== $baseUpdatedTime;
 			if ($remoteChanged && $this->changesText($changes)
 				&& ($mine['title'] !== $remote['title'] || $mine['body'] !== $remote['body'])) {
+				if ($merge && (int)($remote['deleted_time'] ?? 0) === 0) {
+					$this->storeLocal($userId, $remote);
+					return ['id' => $noteId, 'conflictId' => '', 'changedElsewhere' => true];
+				}
 				$conflictId = $this->uploadConflictCopy($userId, $c, $mine);
 				$this->storeLocal($userId, $remote);
 				return ['id' => $noteId, 'conflictId' => $conflictId];

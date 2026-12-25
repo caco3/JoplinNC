@@ -557,7 +557,7 @@ describe('App', () => {
 			api.folders.mockClear()
 			view(wrapper).vm.$emit('update', { title: 'Changed' })
 			await flushPromises()
-			expect(api.updateNote).toHaveBeenCalledWith(N1, { title: 'Changed' })
+			expect(api.updateNote).toHaveBeenCalledWith(N1, expect.objectContaining({ title: 'Changed' }))
 			expect(wrapper.vm.note.title).toBe('Changed')
 			expect(api.folders).toHaveBeenCalled()
 			expect(wrapper.vm.busy).toBe(false)
@@ -582,6 +582,24 @@ describe('App', () => {
 			expect(api.updateNote).toHaveBeenCalledTimes(1)
 			release({ note: { id: N1, title: 'a' } })
 			await first
+		})
+
+		it('merges a ticked checkbox with a change made elsewhere', async () => {
+			const wrapper = await withNote()
+			wrapper.vm.note = { id: N1, title: 'List', body: '- [ ] a\n- [ ] b\n- [ ] c', baseUpdatedTime: 1 }
+			api.updateNote.mockResolvedValueOnce({ changedElsewhere: true, note: { id: N1, title: 'List', body: '- [ ] a\n- [ ] b\n- [ ] C', baseUpdatedTime: 9 } })
+				.mockResolvedValueOnce({ note: { id: N1, title: 'Merged' } })
+			await wrapper.vm.updateNote({ body: '- [x] a\n- [ ] b\n- [ ] c', baseUpdatedTime: 1 })
+			expect(api.updateNote).toHaveBeenLastCalledWith(N1, { title: 'List', body: '- [x] a\n- [ ] b\n- [ ] C', baseUpdatedTime: 9, merge: true })
+			expect(wrapper.vm.note.title).toBe('Merged')
+		})
+
+		it('does not merge a text that comes from an older version of the note', async () => {
+			const wrapper = await withNote()
+			wrapper.vm.note = { id: N1, title: 'List', body: 'new', baseUpdatedTime: 2 }
+			api.updateNote.mockResolvedValue({ note: { id: N1 } })
+			await wrapper.vm.updateNote({ body: 'x', baseUpdatedTime: 1 })
+			expect(api.updateNote).toHaveBeenLastCalledWith(N1, { body: 'x', baseUpdatedTime: 1 })
 		})
 
 		it('shows the other version after a conflict, and leaves the editor', async () => {

@@ -102,6 +102,7 @@ import DiagramDialog from './DiagramDialog.vue'
 import NoteLinkDialog from './NoteLinkDialog.vue'
 import { api } from '../api.js'
 import { clickedDiagramId, diagramIdIn, diagramLink, drawioUrl, LINK_RE, loadDiagram, markDiagrams, saveDiagram } from '../drawio.js'
+import { saveMerging } from '../merge.js'
 import { REVISION_INTERVAL_MS, revisionFor } from '../revisions.js'
 import { noteLink, t } from '../util.js'
 
@@ -126,7 +127,8 @@ export default {
 		return {
 			title: this.note.title,
 			body: this.note.body,
-			base: this.note.baseUpdatedTime,
+			/** The version on the sync target that the text is based on. */
+			base: { title: this.note.title, body: this.note.body, baseUpdatedTime: this.note.baseUpdatedTime },
 			editor: null,
 			dirty: false,
 			status: 'saved',
@@ -163,6 +165,7 @@ export default {
 				case 'saving': return t('Saving…')
 				case 'unsaved': return t('Unsaved changes')
 				case 'error': return t('Not saved')
+				case 'merged': return t('Saved, with changes from another Joplin app')
 				default: return t('Saved')
 			}
 		},
@@ -220,21 +223,30 @@ export default {
 			}
 		},
 		async doSave() {
-			const title = this.title
-			const body = this.body
-			this.dirty = false
 			this.status = 'saving'
 			this.errorText = ''
 			try {
 				await this.keepOldVersion()
-				const result = await api.updateNote(this.note.id, { baseUpdatedTime: this.base, title, body })
+				let merged = false
+				const result = await saveMerging(this.note.id, this.base, () => {
+					// What is typed from now on needs another save.
+					clearTimeout(this.saveTimer)
+					this.dirty = false
+					return { title: this.title, body: this.body }
+				}, (text, base) => {
+					merged = true
+					this.base = base
+					this.title = text.title
+					this.body = text.body
+					this.editor?.mergeText(text.body)
+				})
 				if (result.conflictId) {
 					// Changed in another Joplin app: our text is now a conflict copy, the other version stays.
 					this.$emit('conflict', { conflictId: result.conflictId, note: result.note })
 					return
 				}
-				this.base = result.note.baseUpdatedTime
-				if (!this.dirty) this.status = 'saved'
+				this.base = result.note
+				if (!this.dirty) this.status = merged ? 'merged' : 'saved'
 				this.$emit('saved', result.note)
 			} catch (e) {
 				this.dirty = true

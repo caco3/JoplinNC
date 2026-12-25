@@ -102,6 +102,8 @@ All test data is invented. Never add real notes.
 - trash emptied, all of it or one notebook: only what is still in the trash on the sync target; stops when the time is up and says how many are left
 - a conflict copy moved to a notebook becomes a normal note
 
+**MergeTest**: a note changed elsewhere, saved by a browser that can merge: nothing is written and the other version returned; a conflict copy without that, or when the note was moved to the trash
+
 **AttachmentNameTest**
 - file names of served attachments: control characters and path separators replaced; an extension that is not letters and digits (a line break would drop the `Content-Disposition` header) left out
 
@@ -121,11 +123,13 @@ All test data is invented. Never add real notes.
 
 **api.test.js**: app routes and query parameters; server errors become an Error with message and status; network errors (status 0); attachment upload as a form
 
-**editor.test.js**: text and change events; placeholder; replace all (counting only real changes); pasted files handed to the caller, pasted text left to the editor
+**editor.test.js**: text and change events; placeholder; replace all (counting only real changes); merged text taken over without moving the cursor or adding it to the undo history; pasted files handed to the caller, pasted text left to the editor
 
 **revisions.test.js**: same JSON format as Joplin; empty and legacy patches; each version rebuilt from its parent chain; missing parent (history limit); encrypted revisions and their descendants marked; diff against the newest revision; nothing saved when unchanged; first revision of a note
 
 **drawio.test.js**: links written like the Joplin draw.io plugin; diagrams found but not other images; only links to the edited diagram replaced; resource id of a clicked diagram
+
+**merge.test.js**: changes in different lines merged, in the same or neighbouring lines and next to equal lines not; random edits (no line lost or restored); title and body on their own; saving: once, on top of the other version, as a conflict copy, giving up when the note keeps changing
 
 **l10n.test.js**: every UI string translated in each language; placeholders kept; generated `.js` files up to date
 
@@ -142,7 +146,7 @@ All test data is invented. Never add real notes.
 - *DiagramDialog*: draw.io protocol (init, save, export, exit), SVG or PNG, errors on saving, messages from other origins or windows ignored, Escape
 - *SettingsDialog*: three kinds of target, connect / test and save / disconnect, locked fields after the first sync, http:// warning, folder defaults, "this Nextcloud" for WebDAV, administration link for admins only
 - *NoteView*: states (loading, error, none selected, editor), rendering in a sandboxed frame without scripts, plain-text fallback, outdated renderings ignored, header (notebook, tags, due date, source only for http(s), location), read-only trash and conflict copies, attachments and backlinks, due date, restoring a version, clicks in the rendered note (Markdown tasks only, attachments, note links, web links, anchors, malformed ids), diagrams (open, save, failure), search highlighting (literal words, no pattern, after a pause)
-- *NoteEditor*: autosave after a pause, one save at a time, save on closing, retry and the Done button staying open on errors, conflicts, deleted notes, old text saved to the history first, uploads and links, links to notes, diagrams, preview (layouts, pause, clicks), warning when leaving with unsaved text
+- *NoteEditor*: autosave after a pause, one save at a time, save on closing, retry and the Done button staying open on errors, merging with changes made elsewhere, conflicts, deleted notes, old text saved to the history first, uploads and links, links to notes, diagrams, preview (layouts, pause, clicks), warning when leaving with unsaved text
 - *App*: loading, address (`#/folder/…/note/…`) read and written, the back button, list queries per view, search pause, settings, notebooks (create, rename, move, trash, restore, expand), tags (rename, delete), several notes at once in small batches, emptying the trash, opening notes (last one wins), sync rounds and errors, sync on focus, locking and unlocking, every change of a note (update, conflict, trash, restore, delete, tags, move), connection changes; the page shells of `@nextcloud/vue` and the child components are stubbed
 
 ## Integration tests (`tests/integration/`)
@@ -180,12 +184,12 @@ Checks in each scenario:
 6. **Changes in JoplinNC**: create note; edit title and body; complete a to-do; add a tag; create a notebook; move a note; move a note to the trash; delete a note permanently; upload an attachment (served unchanged right away, also with E2EE) and link it; edit a diagram like the draw.io editor (new attachment titled `drawio-{"sketch":false}`, link replaced); backlink shown, and gone once the link is removed; search filters (notebook, tag, title, type, date, negation) and the words to mark; note list: limit with the `truncated` flag, the first notes of the title order, excerpts instead of bodies; save a version and rebuild it from the note history
 7. **Changes arrive in Joplin** (terminal app syncs and reads them): created note; edited title and body; completed to-do; moved note; tag; trashed note; permanently deleted note gone; new notebook; attachment downloaded and readable; edited diagram linked and downloaded unchanged
 8. **Changes in Joplin arrive in JoplinNC**: changed note; new note; deleted note gone
-9. **Conflict**: editing an outdated note keeps the own text as a conflict copy; copy in the Conflicts view; the other version stays in the note; Joplin sees the copy as a conflict
+9. **Conflict**: editing an outdated note keeps the own text as a conflict copy; copy in the Conflicts view; the other version stays in the note; Joplin sees the copy as a conflict; for a browser that can merge, the other version is returned and nothing written, and Joplin gets the merged text
 10. **Older version**: the sync target gets an older version of a note just saved in JoplinNC (written there directly); the sync completes and shows what the target holds
 11. **Sync lock renewal**: a notebook with 25 notes is trashed with the lock renewed before every note (`lock_refresh_seconds` 0); Joplin sees the notes in the trash
 12. **Organising**: notebook created in a notebook and moved to the top level, not into itself; several notes moved and tagged at once; tag renamed, another one deleted; trash emptied; Joplin sees all of it
 13. **Mark and sweep**: a stray local note (a copied database row) is removed by a full re-read, all other notes stay; with E2EE, the copied sealed values cannot be read in the other row
-14. **Browser** (`webdav` only, `browser.mjs`, Chrome or Chromium via puppeteer-core, user language British English; `BROWSER=0` skips it): code highlighted, maths and diagram shown; the opened note stays in the address after loading; search words marked; saving a diagram from the note view with a fake draw.io editor (new attachment linked, draw.io data kept), and the error in the editor when the upload fails (note unchanged); editor preview: link to a heading scrolls, external link opens outside the preview, scroll position kept while typing; hint when only the first notes are listed; error when the first load fails; warning for an `http://` sync target; no script errors
+14. **Browser** (`webdav` only, `browser.mjs`, Chrome or Chromium via puppeteer-core, user language British English; `BROWSER=0` skips it): code highlighted, maths and diagram shown; the opened note stays in the address after loading; search words marked; saving a diagram from the note view with a fake draw.io editor (new attachment linked, draw.io data kept), and the error in the editor when the upload fails (note unchanged); editor preview: link to a heading scrolls, external link opens outside the preview, scroll position kept while typing; a change made elsewhere is merged into the open editor; hint when only the first notes are listed; error when the first load fails; warning for an `http://` sync target; no script errors
 15. **E2EE only**: database holds no plain text of the notes (also not of the note from the conflict check); lock; nothing readable after locking; writing refused while locked (423)
 16. **Encryption turned on in Joplin** (scenarios without E2EE): detected; no notes listed until unlocked; the plain copies are gone from the database; unlock; notes readable again
 17. **Disconnect**: connection settings removed; no notes listed; database rows, stored credentials, sync state and attachment cache deleted; the sync target is unchanged (fingerprint of all items on Joplin Server, or of all files and ETags in the WebDAV folder, before and after)

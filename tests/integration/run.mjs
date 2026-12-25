@@ -408,6 +408,19 @@ async function run(target) {
 	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
 	check('Joplin: conflict copy arrives as conflict', /is_conflict: 1/.test(joplin(target, 'cat', '-v', conflict.conflictId)))
 
+	// Changed in Joplin while edited in JoplinNC, by a browser that can merge: nothing is written, it gets the other version
+	const merging = (await nc.post('/api/notes', { parentId: top.id, title: 'Merged note', body: 'one\ntwo\nthree' })).note
+	await cliSync(target)
+	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
+	joplin(target, 'set', merging.id, 'body', 'one\ntwo\nTHREE')
+	await cliSync(target)
+	const elsewhere = await nc.put('/api/notes/' + merging.id, { baseUpdatedTime: merging.baseUpdatedTime, body: 'ONE\ntwo\nthree', merge: true })
+	check('merging: the other version is returned, nothing saved', elsewhere.changedElsewhere === true && !elsewhere.conflictId && elsewhere.note?.body === 'one\ntwo\nTHREE', JSON.stringify(elsewhere).slice(0, 200))
+	const mergedNote = await nc.put('/api/notes/' + merging.id, { baseUpdatedTime: elsewhere.note?.baseUpdatedTime, body: 'ONE\ntwo\nTHREE', merge: true })
+	await cliSync(target)
+	if (cfg.e2ee) joplin(target, 'e2ee', 'decrypt')
+	check('merging: Joplin gets both changes', !mergedNote.changedElsewhere && joplin(target, 'cat', merging.id).includes('ONE\ntwo\nTHREE'), joplin(target, 'cat', merging.id))
+
 	// A sync that sees an older version of a note just saved in JoplinNC: the sync target wins
 	const olderNote = (await nc.get('/api/notes/' + newId)).note
 	const older = await rawItem(cfg, newId)
