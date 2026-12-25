@@ -9,6 +9,8 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 - A note deleted for good in another Joplin app while you edit it: your text is saved as a conflict copy, also when a sync removed the note here already.
 - *Delete permanently* checks the sync target first: a note restored in another Joplin app since the last sync is no longer deleted.
 - A note moved to the trash in another Joplin app while you edit it: the conflict copy with your text is listed under *Conflicts*. Before, it was in the trash too, and nowhere to be found.
+- A note locked in Joplin (note lock) shows that it is locked instead of its cipher text, and its text cannot be overwritten here.
+- Nothing is written to sync data that needs a newer Joplin version (`appMinVersion` in `info.json`), like in the Joplin apps.
 
 ### Changed
 - The Integration workflow cancels the run of an older commit when a newer one is pushed to the same branch, and does not run for commits that only change Markdown files or `docs/`.

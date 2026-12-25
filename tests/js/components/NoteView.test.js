@@ -67,6 +67,15 @@ describe('NoteView', () => {
 	})
 
 	describe('states', () => {
+		it('says that a note is locked and offers no editing', async () => {
+			const { wrapper } = await show({ ...baseNote, body: '', isLocked: true })
+			expect(wrapper.text()).toContain('This note is locked')
+			expect(wrapper.text()).not.toContain('Edit')
+			const open = await show()
+			expect(open.wrapper.text()).toContain('Edit')
+			expect(open.wrapper.text()).not.toContain('This note is locked')
+		})
+
 		it('shows a spinner while the first note loads, an error, or "no note selected"', () => {
 			const loading = mount(NoteView, { props: { note: null, loading: true, saveChanges: vi.fn() } })
 			expect(loading.findComponent({ name: 'NcLoadingIcon' }).exists()).toBe(true)

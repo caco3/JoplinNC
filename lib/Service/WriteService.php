@@ -26,6 +26,8 @@ use OCP\Config\IUserConfig;
  *   uploaded into an encrypted target.
  */
 class WriteService {
+	/** The Joplin version whose sync data JoplinNC writes (compared with appMinVersion in info.json). */
+	private const JOPLIN_VERSION = '3.7.0';
 	private const LOCK_SYNC = 1;
 	/** @var array<string, bool> user id => the sync target uses end-to-end encryption */
 	private array $encrypted = [];
@@ -107,6 +109,11 @@ class WriteService {
 				throw new WriteException('Unexpected item on Joplin Server.', 409);
 			}
 
+			if ((int)($remote['is_locked'] ?? 0) !== 0 && $this->changesText($changes)) {
+				// Its text is encrypted with the note lock key, which JoplinNC does not have: saving
+				// would destroy it, and a conflict copy would hold in clear what was locked.
+				throw new WriteException('This note is locked. Unlock it in a Joplin app to change it.', 409);
+			}
 			$mine = $this->applyChanges($remote, $changes);
 			$remoteChanged = $baseUpdatedTime !== null && (int)$remote['updated_time'] !== $baseUpdatedTime;
 			if ($remoteChanged && $this->changesText($changes)
@@ -154,6 +161,9 @@ class WriteService {
 			$note = $this->readRemote($userId, $raw);
 			if ((int)$note['type_'] !== ItemParser::TYPE_NOTE || $note['id'] !== $noteId) {
 				throw new WriteException('This note cannot be changed (encrypted or unexpected type).', 409);
+			}
+			if ((int)($note['is_locked'] ?? 0) !== 0) {
+				throw new WriteException('This note is locked. Unlock it in a Joplin app to change it.', 409);
 			}
 			if ((int)$note['updated_time'] !== $baseUpdatedTime) {
 				throw new WriteException('The note was changed in another Joplin app. Please try again.', 409);
@@ -532,6 +542,10 @@ class WriteService {
 		}
 		if ((int)($info['version'] ?? 0) !== 3) {
 			throw new WriteException('Unsupported Joplin sync data version. JoplinNC supports version 3.', 409);
+		}
+		// Like checkIfCanSync() in Joplin: older apps must not write to data that needs a newer one.
+		if (version_compare((string)($info['appMinVersion'] ?? '0.0.0'), self::JOPLIN_VERSION, '>')) {
+			throw new WriteException('The sync data needs a newer version of Joplin than JoplinNC supports. Please update JoplinNC; until then your notes can only be read here.', 409);
 		}
 	}
 
