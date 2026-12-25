@@ -144,8 +144,10 @@
 					</NcButton>
 				</template>
 			</NcEmptyContent>
-			<UnlockView v-else-if="locked" @unlocked="onUnlocked" />
-			<NoteView v-else
+			<UnlockView v-if="state.configured && locked" @unlocked="onUnlocked" />
+			<!-- Locked while typing (session expired): the editor stays, hidden, until its text is saved. -->
+			<NoteView v-if="(state.configured || !loaded) && (!locked || editing)"
+				v-show="!locked"
 				ref="noteView"
 				:note="note"
 				:save-changes="saveNoteChanges"
@@ -175,7 +177,7 @@
 				@select-folder="select({ kind: 'folder', id: $event })" />
 		</NcAppContent>
 
-		<SettingsDialog v-model:open="showConnection" @changed="onConnectionChanged" />
+		<SettingsDialog v-model:open="showConnection" :save-open-note="saveEditor" @changed="onConnectionChanged" />
 
 		<NcDialog v-if="showMove"
 			:name="t('Move to notebook')"
@@ -417,13 +419,15 @@ export default {
 				this.folders = []
 				this.tags = []
 				this.notes = []
-				this.note = null
+				if (!this.editing) this.note = null
 				return
 			}
 			await Promise.all([this.loadFolders(), this.loadNotes()])
 		},
 		applyState(state) {
 			this.state = state
+			// Once locked, a note stays in the page only while the editor has text that is not saved yet.
+			if (this.locked && this.editing && !this.$refs.noteView?.$refs.editor?.hasUnsavedText()) this.editing = false
 			if (state.settings) this.settings = { ...this.settings, ...state.settings }
 		},
 		async loadFolders() {
@@ -480,9 +484,13 @@ export default {
 		/** Saves the open editor before it closes; false (editor stays open, error shown) if that failed. */
 		async closeEditor() {
 			if (!this.editing) return true
-			const saved = await (this.$refs.noteView?.$refs.editor?.flush() ?? true)
+			const saved = await this.saveEditor()
 			if (saved) this.editing = false
 			return saved
+		},
+		/** Saves what is typed so far; false if that failed. */
+		async saveEditor() {
+			return await (this.$refs.noteView?.$refs.editor?.flush() ?? true)
 		},
 		async openNote(id, { history = true } = {}) {
 			if (id !== this.selectedNoteId) {
@@ -499,7 +507,8 @@ export default {
 				const note = (await api.note(id)).note
 				if (this.selectedNoteId === id) this.note = note
 			} catch (e) {
-				if (this.selectedNoteId === id) {
+				// The same note again: without it the editor would close, and with it the text not saved yet.
+				if (this.selectedNoteId === id && !this.editing) {
 					this.note = null
 					this.noteError = e.message
 				}
@@ -516,8 +525,13 @@ export default {
 				window.history.pushState(null, '', hash)
 			}
 		},
-		onPopState() {
+		async onPopState() {
 			const route = parseHash(window.location.hash)
+			if (route.noteId !== this.selectedNoteId && !(await this.closeEditor())) {
+				// The editor stays open with the error: show its address again.
+				this.writeHash()
+				return
+			}
 			if (route.selection.kind !== this.selection.kind || route.selection.id !== this.selection.id) {
 				this.selection = route.selection
 				this.query = ''
@@ -568,6 +582,8 @@ export default {
 		},
 		async onUnlocked() {
 			await this.loadAll()
+			// Text typed before the notes were locked.
+			await this.saveEditor()
 			if (this.selectedNoteId) this.openNote(this.selectedNoteId, { history: false })
 			this.sync()
 		},
@@ -595,7 +611,8 @@ export default {
 					// The user may have opened another note meanwhile.
 					if (this.selectedNoteId === id) this.note = note
 				} catch (e) {
-					if (this.selectedNoteId === id) {
+					// Without the note the editor would close, and with it the text not saved yet.
+					if (this.selectedNoteId === id && !this.editing) {
 						this.note = null
 						this.noteError = e.message
 					}
@@ -633,7 +650,7 @@ export default {
 		},
 		async createNote(isTodo) {
 			const parentId = this.createTarget
-			if (!parentId) return
+			if (!parentId || !(await this.closeEditor())) return
 			const result = await this.write(() => api.createNote({ parentId, isTodo }))
 			if (result?.note) {
 				this.note = result.note
@@ -705,8 +722,8 @@ export default {
 			}
 			this.reloadAfterWrite()
 		},
+		/** The editor stays open: its text could not be saved and is nowhere else. */
 		onDeletedElsewhere() {
-			this.editing = false
 			this.message = { type: 'error', text: t('This note was deleted in another Joplin app.') }
 			this.reloadAfterWrite()
 		},
@@ -762,7 +779,13 @@ export default {
 		},
 		async onConnectionChanged() {
 			this.clientSyncError = ''
+			if (!(await this.closeEditor())) {
+				this.applyState(await api.state())
+				// Still connected (a new password): the editor stays open with its text.
+				if (this.state.configured) return
+			}
 			this.selectedNoteId = ''
+			this.editing = false
 			this.note = null
 			this.selection = { kind: 'all', id: '' }
 			this.writeHash(true)
