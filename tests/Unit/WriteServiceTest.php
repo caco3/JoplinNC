@@ -67,7 +67,7 @@ class WriteServiceTest extends TestCase {
 
 		$items = $this->createMock(ItemRepository::class);
 		$items->method('find')->willReturnCallback(fn ($u, string $id) => isset($this->local[$id])
-			? ['item_id' => $id, 'item_type' => 1, 'title' => $this->local[$id]['title'], 'body' => $this->local[$id]['body'], 'deleted_time' => 0, 'parent_id' => '']
+			? ['item_id' => $id, 'item_type' => $this->local[$id]['type_'] ?? 1, 'title' => $this->local[$id]['title'], 'body' => $this->local[$id]['body'], 'deleted_time' => $this->local[$id]['deleted_time'] ?? 0, 'parent_id' => '']
 			: null);
 		$items->method('upsert')->willReturnCallback(function ($u, array $item, int $mode = ItemRepository::PLAIN) {
 			$this->local[$item['id']] = $item;
@@ -106,6 +106,30 @@ class WriteServiceTest extends TestCase {
 		$this->assertGreaterThan(self::BASE, $stored['updated_time']);
 		$this->assertSame(['lock', 'get ' . NoteText::id('a') . '.md', 'put ' . NoteText::id('a') . '.md', 'unlock'], $this->calls);
 		$this->assertSame('Milk, bread', $this->local[NoteText::id('a')]['body']);
+	}
+
+	/** Like Note.moveToFolder() and Note.batchDelete() in Joplin: the date the user sees belongs to the content. */
+	public function testMovingANoteKeepsItsModificationDate(): void {
+		$this->remoteNote('a', 'Old note', self::BASE);
+		$this->local[NoteText::id('f')] = ['title' => 'Work', 'body' => '', 'type_' => 2];
+		$service = $this->service();
+		$times = function (): array {
+			$note = $this->remoteParsed(NoteText::id('a'));
+			return [$note['updated_time'] > self::BASE, $note['user_updated_time'] === self::BASE];
+		};
+		foreach ([['parentId' => NoteText::id('f')], ['deleted' => true], ['deleted' => false]] as $change) {
+			$this->remoteNote('a', 'Old note', self::BASE);
+			$service->updateNote(self::USER, NoteText::id('a'), $change, null);
+			$this->assertSame([true, true], $times(), (string)json_encode($change));
+		}
+		$this->remoteNote('a', 'Old note', self::BASE);
+		$this->local[NoteText::id('a')] = $this->remoteParsed(NoteText::id('a'));
+		$this->remote[NoteText::id('a') . '.md'] = str_replace('deleted_time: 0', 'deleted_time: 5', $this->remote[NoteText::id('a') . '.md']);
+		$service->restoreNote(self::USER, NoteText::id('a'));
+		$this->assertSame([true, true], $times(), 'restored');
+
+		$service->updateNote(self::USER, NoteText::id('a'), ['isTodo' => true], null);
+		$this->assertSame([true, false], $times(), 'other changes count');
 	}
 
 	public function testTextChangedElsewhereBecomesAConflictCopy(): void {
