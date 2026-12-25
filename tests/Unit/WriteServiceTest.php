@@ -67,7 +67,7 @@ class WriteServiceTest extends TestCase {
 
 		$items = $this->createMock(ItemRepository::class);
 		$items->method('find')->willReturnCallback(fn ($u, string $id) => isset($this->local[$id])
-			? ['item_id' => $id, 'item_type' => 1, 'title' => $this->local[$id]['title'], 'body' => $this->local[$id]['body'], 'deleted_time' => 0, 'parent_id' => '']
+			? ['item_id' => $id, 'item_type' => $this->local[$id]['type_'] ?? 1, 'title' => $this->local[$id]['title'], 'body' => $this->local[$id]['body'], 'deleted_time' => $this->local[$id]['deleted_time'] ?? 0, 'parent_id' => '']
 			: null);
 		$items->method('upsert')->willReturnCallback(function ($u, array $item, int $mode = ItemRepository::PLAIN) {
 			$this->local[$item['id']] = $item;
@@ -121,6 +121,16 @@ class WriteServiceTest extends TestCase {
 		$this->assertSame(1, (int)$copy['is_conflict']);
 		$this->assertSame(NoteText::id('a'), $copy['conflict_original_id']);
 		$this->assertSame('Milk, eggs (other app)', $this->local[NoteText::id('a')]['body']);
+	}
+
+	public function testTheConflictCopyOfANoteInTheTrashIsNotInTheTrash(): void {
+		$this->remoteNote('a', 'Shopping', self::BASE + 5000, 'Milk');
+		$name = NoteText::id('a') . '.md';
+		$this->remote[$name] = str_replace('deleted_time: 0', 'deleted_time: ' . self::BASE, $this->remote[$name]);
+		$result = $this->service()->updateNote(self::USER, NoteText::id('a'), ['body' => 'Milk, bread (mine)'], self::BASE);
+		$copy = $this->remoteParsed($result['conflictId']);
+		$this->assertSame(['Milk, bread (mine)', 0], [$copy['body'], (int)$copy['deleted_time']]);
+		$this->assertSame(self::BASE, (int)$this->remoteParsed(NoteText::id('a'))['deleted_time'], 'the note itself stays there');
 	}
 
 	public function testOtherChangesElsewhereAreNoConflict(): void {
@@ -204,5 +214,27 @@ class WriteServiceTest extends TestCase {
 	public function testInvalidIdsAreRejected(): void {
 		$this->expectException(WriteException::class);
 		$this->service()->updateNote(self::USER, '../etc/passwd', ['body' => 'x'], null);
+	}
+
+	public function testTextIsKeptWhenTheNoteAndItsCachedCopyAreGone(): void {
+		$result = $this->service()->updateNote(self::USER, NoteText::id('a'), ['title' => 'T', 'body' => 'typed text'], self::BASE);
+
+		$this->assertSame('', $result['id']);
+		$copy = $this->remoteParsed($result['conflictId']);
+		$this->assertSame(['T', 'typed text', 1, NoteText::id('a')],
+			[$copy['title'], $copy['body'], (int)$copy['is_conflict'], $copy['conflict_original_id']]);
+	}
+
+	public function testANoteRestoredElsewhereIsNotDeletedPermanently(): void {
+		$id = NoteText::id('a');
+		$this->local[$id] = ['id' => $id, 'title' => 'N', 'body' => 'old', 'deleted_time' => self::BASE];
+		$this->remoteNote('a', 'N', self::BASE + 60_000, 'restored and changed');
+		try {
+			$this->service()->deleteNotePermanently(self::USER, $id);
+			$this->fail('expected a WriteException');
+		} catch (WriteException $e) {
+			$this->assertSame(409, $e->getHttpStatus());
+		}
+		$this->assertSame('restored and changed', $this->local[$id]['body']);
 	}
 }

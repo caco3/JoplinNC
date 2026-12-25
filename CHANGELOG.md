@@ -4,6 +4,12 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+- Text that could not be saved yet is no longer lost when you go back in the browser, open the same note again, create another note, enter a new password in the settings, a refresh fails, or the notes are locked meanwhile (session expired): the editor stays open, and after unlocking the text is saved.
+- A note deleted for good in another Joplin app while you edit it: your text is saved as a conflict copy, also when a sync removed the note here already.
+- *Delete permanently* checks the sync target first: a note restored in another Joplin app since the last sync is no longer deleted.
+- A note moved to the trash in another Joplin app while you edit it: the conflict copy with your text is listed under *Conflicts*. Before, it was in the trash too, and nowhere to be found.
+
 ### Changed
 - The Integration workflow cancels the run of an older commit when a newer one is pushed to the same branch, and does not run for commits that only change Markdown files or `docs/`.
 
