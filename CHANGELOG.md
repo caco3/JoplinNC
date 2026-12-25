@@ -4,6 +4,10 @@ All notable changes to JoplinNC. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+- A note locked in Joplin (note lock) shows that it is locked instead of its cipher text, and its text cannot be overwritten here.
+- Nothing is written to sync data that needs a newer Joplin version (`appMinVersion` in `info.json`), like in the Joplin apps.
+
 ### Changed
 - The Integration workflow cancels the run of an older commit when a newer one is pushed to the same branch, and does not run for commits that only change Markdown files or `docs/`.
 

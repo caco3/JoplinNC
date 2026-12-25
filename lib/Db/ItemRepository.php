@@ -116,7 +116,8 @@ class ItemRepository {
 		$row['meta'] = json_encode($meta, JSON_UNESCAPED_SLASHES);
 		$row['e2ee'] = $e2ee;
 		$isNote = (int)$item['type_'] === ItemParser::TYPE_NOTE;
-		$excerpt = $isNote ? self::excerpt((string)($item['body'] ?? '')) : null;
+		// The text of a locked note is cipher text: nothing to show in the list.
+		$excerpt = $isNote ? ((int)($item['is_locked'] ?? 0) !== 0 ? '' : self::excerpt((string)($item['body'] ?? ''))) : null;
 		$links = $isNote ? self::links((string)($item['body'] ?? '')) : null;
 		if ($isNote) {
 			$row['excerpt'] = $this->enc($excerpt);
@@ -449,8 +450,10 @@ class ItemRepository {
 		if ($row === null || (int)$row['item_type'] !== ItemParser::TYPE_NOTE) {
 			return null;
 		}
-		$body = $this->field($row, 'body');
 		$meta = $this->meta($row);
+		// Locked with Joplin's note lock: the body is cipher text only the Joplin apps can open.
+		$locked = (int)($meta['is_locked'] ?? 0) !== 0;
+		$body = $locked ? '' : $this->field($row, 'body');
 		preg_match_all('/:\/([a-f0-9]{32})/i', $body, $m);
 		$ids = array_values(array_unique(array_map('strtolower', $m[1])));
 
@@ -492,6 +495,7 @@ class ItemRepository {
 			'todoCompleted' => (int)$row['todo_completed'],
 			'todoDue' => (int)$row['todo_due'],
 			'isConflict' => (bool)$row['is_conflict'],
+			'isLocked' => $locked,
 			'deletedTime' => (int)$row['deleted_time'],
 			// Version marker for edits (Joplin's updated_time, not the user-visible time).
 			'baseUpdatedTime' => (int)$row['updated_time'],
