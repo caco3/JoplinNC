@@ -335,6 +335,11 @@ async function run(target) {
 	const backlinksAfter = (await nc.get('/api/notes/' + newId)).note?.backlinks || []
 	check('backlink gone when the link is removed', unlinked.note && !backlinksAfter.some((b) => b.id === linker.note?.id), JSON.stringify(backlinksAfter))
 
+	// A note with tags and the properties of an older note, in one request (duplicates, templates, imports)
+	const older1 = await nc.post('/api/notes', { parentId: top.id, title: 'With properties', body: 'x', isTodo: true, tags: ['from one', 'from two'],
+		properties: { createdTime: 1e12, updatedTime: 1.1e12, todoCompleted: 1.2e12, author: 'Eve', sourceUrl: 'https://example.com/a', latitude: 46.5 } })
+	check('note created with tags and properties', older1.note?.tags?.length === 2 && older1.note.createdTime === 1e12 && older1.note.updatedTime === 1.1e12 && older1.note.author === 'Eve', JSON.stringify(older1).slice(0, 200))
+
 	// Search filters of the Joplin apps, on the real database
 	const found = async (q) => (await nc.get('/api/notes?sort=title&q=' + encodeURIComponent(q))).notes?.map((note) => note.title) ?? []
 	const everything = await found('')
@@ -372,6 +377,8 @@ async function run(target) {
 	check('Joplin: edited title and body', catMath.startsWith('Math and code (edited)') && catMath.includes('Edited by JoplinNC'), catMath.slice(0, 200))
 	check('Joplin: to-do completed', /todo_completed: [1-9]/.test(joplin(target, 'cat', '-v', milk.id)))
 	check('Joplin: note moved', joplin(target, 'cat', '-v', meeting.id).includes('parent_id: ' + nbId))
+	const withProperties = joplin(target, 'cat', '-v', older1.note?.id)
+	check('Joplin: properties of the created note', ['user_created_time: 1000000000000', 'todo_completed: 1200000000000', 'source_url: https://example.com/a', 'latitude: 46.5'].every((line) => withProperties.includes(line)), withProperties)
 	check('Joplin: tag added', joplin(target, 'tag', 'list', 'fromnc').includes('Meeting notes'))
 	check('Joplin: note in trash', /deleted_time: [1-9]/.test(joplin(target, 'cat', '-v', done.id)))
 	check('Joplin: permanently deleted note is gone', !joplin(target, 'cat', trashed.id).includes('To be trashed'))

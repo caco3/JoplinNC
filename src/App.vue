@@ -142,7 +142,9 @@
 					:tag="selection.kind === 'tag' ? tags.find((tag) => tag.id === selection.id)?.title : ''"
 					:progress="progress"
 					:message="listMessage || (note ? null : message)"
+					:templates="templates"
 					@create="createNote"
+					@create-from="createFromTemplate"
 					@restore-folder="restoreFolder"
 					@delete-folder="emptyTrash"
 					@empty-trash="emptyTrash('')"
@@ -188,6 +190,7 @@
 				@conflict="onConflict"
 				@deleted="onDeletedElsewhere"
 				@update="updateNote"
+				@duplicate="duplicateNote"
 				@move="openMoveDialog({ kind: 'note' })"
 				@trash="trashNote"
 				@restore="restoreNote"
@@ -257,6 +260,8 @@ import SettingsDialog from './components/SettingsDialog.vue'
 import UnlockView from './components/UnlockView.vue'
 import { api } from './api.js'
 import { saveMerging } from './merge.js'
+import { forgetPrinted } from './print.js'
+import { fromTemplate, TEMPLATE_TAG } from './templates.js'
 import { formatRelative, n, t } from './util.js'
 
 /** Sync again when the tab regains focus and the last sync is older than this. */
@@ -315,6 +320,8 @@ export default {
 			tags: [],
 			allTags: [],
 			trashedFolders: [],
+			/** Notes with the tag "template". */
+			templates: [],
 			selection: { kind: 'all', id: '' },
 			query: '',
 			notes: [],
@@ -487,9 +494,7 @@ export default {
 		async loadAll() {
 			this.applyState(await api.state())
 			if (!this.state.configured || this.locked) {
-				this.folders = []
-				this.tags = []
-				this.notes = []
+				this.clearLists()
 				if (!this.editing) this.note = null
 				return
 			}
@@ -497,9 +502,15 @@ export default {
 		},
 		applyState(state) {
 			this.state = state
+			if (this.locked) this.clearLists()
 			// Once locked, a note stays in the page only while the editor has text that is not saved yet.
 			if (this.locked && this.editing && !this.$refs.noteView?.$refs.editor?.hasUnsavedText()) this.editing = false
 			if (state.settings) this.settings = { ...this.settings, ...state.settings }
+		},
+		/** Nothing readable stays in the page when the notes are locked. */
+		clearLists() {
+			for (const list of ['folders', 'tags', 'allTags', 'templates', 'trashedFolders', 'notes']) this[list] = []
+			forgetPrinted()
 		},
 		async loadFolders() {
 			const data = await api.folders()
@@ -507,6 +518,15 @@ export default {
 			this.tags = data.tags
 			this.allTags = data.allTags || []
 			this.trashedFolders = data.trashedFolders || []
+			await this.loadTemplates()
+		},
+		async loadTemplates() {
+			const tag = this.tags.find((x) => x.title.toLowerCase() === TEMPLATE_TAG)
+			try {
+				this.templates = tag ? (await api.notes({ tag: tag.id, sort: 'title', limit: 50 })).notes : []
+			} catch (e) {
+				console.warn('JoplinNC: the templates could not be loaded', e)
+			}
 		},
 		async loadNotes() {
 			const request = ++this.notesRequest
@@ -738,6 +758,28 @@ export default {
 				await this.openNote(result.note.id)
 				this.editing = true
 			}
+		},
+		/** Creates a note with tags and opens it in the editor. */
+		async createFilledNote(values) {
+			if (!(await this.closeEditor())) return
+			const result = await this.write(() => api.createNote(values))
+			if (!result?.note) return
+			await this.openNote(result.note.id)
+			this.editing = true
+		},
+		async createFromTemplate(id) {
+			const parentId = this.createTarget
+			if (!parentId) return
+			try {
+				const { note } = await api.note(id)
+				await this.createFilledNote({ ...fromTemplate(note), parentId, isTodo: note.isTodo })
+			} catch (e) {
+				this.message = { type: 'error', text: t('Could not load the note: {error}', { error: e.message }) }
+			}
+		},
+		duplicateNote() {
+			const { title, body, parentId, isTodo, todoDue, tags, markupLanguage } = this.note
+			return this.createFilledNote({ title: t('{title} (copy)', { title }).trim(), body, parentId, isTodo, todoDue, tags: tags.map((tag) => tag.title), properties: { markupLanguage } })
 		},
 		async updateNote(changes) {
 			const id = this.note?.id

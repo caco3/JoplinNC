@@ -32,6 +32,19 @@
 					</template>
 					{{ t('New to-do') }}
 				</NcActionButton>
+				<template v-if="templates.length">
+					<NcActionSeparator />
+					<NcActionCaption :name="t('From a template')" />
+					<NcActionButton v-for="template in templates"
+						:key="template.id"
+						:close-after-click="true"
+						@click="$emit('create-from', template.id)">
+						<template #icon>
+							<NcIconSvgWrapper :path="mdiFileDocumentPlusOutline" />
+						</template>
+						{{ template.title || t('Untitled') }}
+					</NcActionButton>
+				</template>
 			</NcActions>
 			<NcActions :aria-label="t('List options')" :force-menu="true">
 				<template #icon>
@@ -257,7 +270,7 @@
 <script>
 import {
 	mdiAlarm, mdiAlertOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiCheckboxMultipleMarkedOutline,
-	mdiDeleteForeverOutline, mdiDeleteOutline, mdiDeleteRestore, mdiFolderMoveOutline, mdiFolderOutline, mdiMagnify,
+	mdiDeleteForeverOutline, mdiDeleteOutline, mdiDeleteRestore, mdiFileDocumentPlusOutline, mdiFolderMoveOutline, mdiFolderOutline, mdiMagnify,
 	mdiNoteTextOutline, mdiPlus, mdiSortAscending, mdiSortDescending, mdiSortVariant, mdiTagOffOutline, mdiTagPlusOutline,
 } from '@mdi/js'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
@@ -301,6 +314,8 @@ export default {
 		hrefFor: { type: Function, default: () => '#' },
 		/** Show "New note" / "New to-do" (not in trash, conflicts or search results). */
 		canCreate: { type: Boolean, default: false },
+		/** Notes with the tag "template", to make new notes from. */
+		templates: { type: Array, default: () => [] },
 		/** Notebooks in the trash (shown in the Trash view, with Restore). */
 		trashedFolders: { type: Array, default: () => [] },
 		/** What is listed: 'all', 'folder', 'tag', 'trash' or 'conflicts'. */
@@ -312,12 +327,12 @@ export default {
 		/** Result of the last change of several notes, a notebook or a tag: { type, text } */
 		message: { type: Object, default: null },
 	},
-	emits: ['select', 'update:query', 'update:settings', 'more', 'retry', 'connection', 'create', 'restore-folder',
+	emits: ['select', 'update:query', 'update:settings', 'more', 'retry', 'connection', 'create', 'create-from', 'restore-folder',
 		'delete-folder', 'empty-trash', 'batch'],
 	data() {
 		return {
 			mdiAlarm, mdiAlertOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiMagnify, mdiNoteTextOutline,
-			mdiCheckboxMultipleMarkedOutline, mdiDeleteForeverOutline, mdiDeleteOutline, mdiFolderMoveOutline, mdiTagOffOutline, mdiTagPlusOutline,
+			mdiCheckboxMultipleMarkedOutline, mdiFileDocumentPlusOutline, mdiDeleteForeverOutline, mdiDeleteOutline, mdiFolderMoveOutline, mdiTagOffOutline, mdiTagPlusOutline,
 			/** Choosing several notes: a click selects instead of opening. */
 			selecting: false,
 			/** Ids of the selected notes. */

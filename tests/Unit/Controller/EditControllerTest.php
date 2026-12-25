@@ -63,8 +63,9 @@ class EditControllerTest extends ControllerTestCase {
 	public function testCreateANoteReturnsItAndPassesTheValues(): void {
 		$this->writer->expects($this->once())->method('createNote')->with(self::USER, [
 			'parentId' => self::FOLDER, 'title' => 'Plan', 'body' => 'Text', 'isTodo' => true, 'todoDue' => 1234,
+			'tags' => ['work'], 'properties' => ['createdTime' => 5],
 		])->willReturn(['id' => self::NOTE, 'conflictId' => '']);
-		$response = $this->controller()->createNote(self::FOLDER, 'Plan', 'Text', true, 1234);
+		$response = $this->controller()->createNote(self::FOLDER, 'Plan', 'Text', true, 1234, ['work', ['x']], ['createdTime' => 5, 'author' => ['x']]);
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
 		$this->assertSame(['note' => ['id' => self::NOTE, 'title' => 'The note'], 'conflictId' => ''], $response->getData());
 		$this->assertNoStore($response);
@@ -72,7 +73,7 @@ class EditControllerTest extends ControllerTestCase {
 
 	public function testCreateANoteWithDefaults(): void {
 		$this->writer->expects($this->once())->method('createNote')->with(self::USER, [
-			'parentId' => self::FOLDER, 'title' => '', 'body' => '', 'isTodo' => false, 'todoDue' => 0,
+			'parentId' => self::FOLDER, 'title' => '', 'body' => '', 'isTodo' => false, 'todoDue' => 0, 'tags' => [], 'properties' => [],
 		])->willReturn(['id' => self::NOTE, 'conflictId' => '']);
 		$this->controller()->createNote(self::FOLDER);
 	}

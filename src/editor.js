@@ -36,7 +36,9 @@ const theme = EditorView.theme({
 	'.cm-panel.cm-search': { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', padding: '6px 44px 6px 20px', fontSize: '14px' },
 	'.cm-panel.cm-search br': { flexBasis: '100%', height: 0, content: '""' },
 	'.cm-panel.cm-search .cm-textfield': { fontSize: '14px', margin: 0, minHeight: '34px', width: '200px' },
-	'.cm-panel.cm-search .cm-button': { backgroundImage: 'none', fontSize: '14px', margin: 0, minHeight: '34px', padding: '0 12px' },
+	'.cm-panel.cm-search .cm-button': { backgroundImage: 'none', border: '1px solid var(--color-border-dark)', borderRadius: 'var(--border-radius, 4px)', fontSize: '14px', fontWeight: 'normal', margin: 0, minHeight: '34px', padding: '0 12px' },
+	// Seldom needed, and the panel is narrow next to the preview.
+	'.cm-panel.cm-search [name=select]': { display: 'none' },
 	'.cm-panel.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '14px', margin: 0 },
 	'.cm-panel.cm-search input[type=checkbox]': { margin: 0, minHeight: 'auto', width: 'auto' },
 	'.cm-panel.cm-search [name=close]': { top: '6px', right: '8px', width: '34px', minHeight: '34px', fontSize: '20px' },

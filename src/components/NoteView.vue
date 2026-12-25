@@ -77,6 +77,12 @@
 								</template>
 								{{ t('Move to notebook') }}
 							</NcActionButton>
+							<NcActionButton v-if="!note.isLocked" :close-after-click="true" @click="$emit('duplicate')">
+								<template #icon>
+									<NcIconSvgWrapper :path="mdiContentDuplicate" />
+								</template>
+								{{ t('Duplicate') }}
+							</NcActionButton>
 							<NcActionButton :close-after-click="true" @click="$emit('trash')">
 								<template #icon>
 									<NcIconSvgWrapper :path="mdiDeleteOutline" />
@@ -103,6 +109,12 @@
 								<NcIconSvgWrapper :path="mdiHistory" />
 							</template>
 							{{ t('Note history') }}
+						</NcActionButton>
+						<NcActionButton v-if="!note.isLocked" :close-after-click="true" @click="print">
+							<template #icon>
+								<NcIconSvgWrapper :path="mdiPrinterOutline" />
+							</template>
+							{{ t('Print or save as PDF') }}
 						</NcActionButton>
 						<NcActionLink :href="noteLink" :close-after-click="true" target="_blank">
 							<template #icon>
@@ -270,10 +282,10 @@
 
 <script>
 import {
-	mdiAlarm, mdiAlarmOff, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown, mdiChevronRight, mdiClose, mdiDeleteForeverOutline, mdiDeleteOutline, mdiDeleteRestore, mdiDownload, mdiFileDocumentOutline,
+	mdiAlarm, mdiAlarmOff, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown, mdiChevronRight, mdiClose, mdiContentDuplicate, mdiDeleteForeverOutline, mdiDeleteOutline, mdiDeleteRestore, mdiDownload, mdiFileDocumentOutline,
 	mdiFileImageOutline, mdiFileMusicOutline, mdiFileOutline, mdiFilePdfBox, mdiFileVideoOutline,
 	mdiFolderMoveOutline, mdiFolderOutline, mdiHistory, mdiLinkVariant, mdiMapMarkerOutline, mdiNoteTextOutline,
-	mdiOpenInNew, mdiPaperclip, mdiPencilOutline, mdiTagOutline, mdiTagPlusOutline,
+	mdiOpenInNew, mdiPaperclip, mdiPencilOutline, mdiPrinterOutline, mdiTagOutline, mdiTagPlusOutline,
 } from '@mdi/js'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActionInput from '@nextcloud/vue/components/NcActionInput'
@@ -289,6 +301,7 @@ import HistoryDialog from './HistoryDialog.vue'
 import NoteEditor from './NoteEditor.vue'
 import { resourceUrl } from '../api.js'
 import { clickedDiagramId, drawioUrl, loadDiagram, markDiagrams, replaceDiagram, saveDiagram } from '../drawio.js'
+import { printNote } from '../print.js'
 import { formatDateTime, formatSize, isOverdue, ITEM_ID_RE, n, t, toggleTask } from '../util.js'
 
 /** Milliseconds without a change in the search before its words are marked. */
@@ -328,7 +341,7 @@ export default {
 		allTags: { type: Array, default: () => [] },
 	},
 	emits: ['open-note', 'select-tag', 'select-folder', 'edit', 'done-editing', 'saved', 'conflict', 'deleted',
-		'update', 'move', 'trash', 'restore', 'delete', 'add-tag', 'remove-tag'],
+		'update', 'move', 'duplicate', 'trash', 'restore', 'delete', 'add-tag', 'remove-tag'],
 	data() {
 		return {
 			html: '',
@@ -343,7 +356,7 @@ export default {
 			mdiAlarm, mdiAlertCircleOutline, mdiCheckboxBlankOutline, mdiCheckboxMarkedOutline, mdiChevronDown,
 			mdiChevronRight, mdiDownload, mdiFolderOutline, mdiMapMarkerOutline, mdiNoteTextOutline, mdiOpenInNew,
 			mdiPaperclip, mdiTagOutline, mdiAlarmOff, mdiDeleteOutline, mdiDeleteRestore, mdiFolderMoveOutline,
-			mdiPencilOutline, mdiClose, mdiDeleteForeverOutline, mdiTagPlusOutline,
+			mdiPencilOutline, mdiClose, mdiDeleteForeverOutline, mdiTagPlusOutline, mdiPrinterOutline, mdiContentDuplicate,
 			addingTag: false,
 			newTag: '',
 			/** draw.io diagram being edited: { id, data, title } */
@@ -437,6 +450,14 @@ export default {
 			} finally {
 				this.renderedId = note.id
 				this.rendering = false
+			}
+		},
+		async print() {
+			try {
+				await printNote(this.note)
+			} catch (e) {
+				console.error('JoplinNC: printing failed', e)
+				window.alert(t('The note could not be printed: {error}', { error: e.message }))
 			}
 		},
 		restoreVersion({ title, body }) {

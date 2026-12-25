@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { formatSize, isOverdue, noteLink, toggleTask } from '../../src/util.js'
+import { formatSize, isOverdue, noteLink, t, toggleTask } from '../../src/util.js'
+
+describe('t', () => {
+	it('leaves placeholder values as they are: the result is text, not HTML', () => {
+		expect(t('{title} (copy)', { title: 'Map<K, V> & <b>more</b>' })).toBe('Map<K, V> & <b>more</b> (copy)')
+	})
+})
 
 describe('toggleTask', () => {
 	const body = [

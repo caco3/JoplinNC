@@ -41,6 +41,16 @@ describe('NoteList', () => {
 		wrapper.unmount()
 	})
 
+	it('offers templates for new notes', async () => {
+		const wrapper = await mountList({ canCreate: true, templates: [{ id: 't1', title: 'Meeting' }] })
+		await wrapper.find('button[aria-label="New"]').trigger('click')
+		await flushPromises()
+		const entry = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Meeting'))
+		entry.click()
+		expect(wrapper.emitted('create-from')).toEqual([['t1']])
+		wrapper.unmount()
+	})
+
 	it('explains the search filters when nothing is found', async () => {
 		const wrapper = await mountList({ notes: [], query: 'tag:none' })
 		expect(wrapper.text()).toContain('notebook:Trips')

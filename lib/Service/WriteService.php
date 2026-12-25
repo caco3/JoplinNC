@@ -53,12 +53,16 @@ class WriteService {
 
 	/**
 	 * Creates a note.
-	 * @param array{title?: string, body?: string, parentId: string, isTodo?: bool, todoDue?: int} $values
+	 * @param array{title?: string, body?: string, parentId: string, isTodo?: bool, todoDue?: int,
+	 *              tags?: list<string>, properties?: array<string, scalar>} $values see EditController::createNote()
 	 */
 	public function createNote(string $userId, array $values): array {
 		$parentId = (string)($values['parentId'] ?? '');
 		$this->requireFolder($userId, $parentId);
 		$now = $this->now();
+		$properties = $values['properties'] ?? [];
+		$time = fn (string $name) => (int)($properties[$name] ?? 0) ?: $now;
+		$place = fn (string $name, int $digits) => number_format((float)($properties[$name] ?? 0), $digits, '.', '');
 		$item = $this->serializer->newItem(ItemParser::TYPE_NOTE, [
 			'id' => $this->newId(),
 			'title' => $this->cleanTitle((string)($values['title'] ?? '')),
@@ -66,13 +70,25 @@ class WriteService {
 			'parent_id' => $parentId,
 			'created_time' => $now,
 			'updated_time' => $now,
-			'user_created_time' => $now,
-			'user_updated_time' => $now,
+			'user_created_time' => $time('createdTime'),
+			'user_updated_time' => $time('updatedTime'),
 			'order' => $now,
 			'is_todo' => !empty($values['isTodo']) ? 1 : 0,
 			'todo_due' => max(0, (int)($values['todoDue'] ?? 0)),
+			'todo_completed' => !empty($values['isTodo']) ? max(0, (int)($properties['todoCompleted'] ?? 0)) : 0,
+			'source_url' => $this->cleanTitle((string)($properties['sourceUrl'] ?? '')),
+			'author' => $this->cleanTitle((string)($properties['author'] ?? '')),
+			'latitude' => $place('latitude', 8),
+			'longitude' => $place('longitude', 8),
+			'altitude' => $place('altitude', 4),
+			'markup_language' => (int)($properties['markupLanguage'] ?? 1) === 2 ? 2 : 1,
 		]);
-		$this->withLock($userId, fn (SyncTarget $c) => $this->upload($userId, $c, $item));
+		$this->withLock($userId, function (SyncTarget $c) use ($userId, $item, $values) {
+			$this->upload($userId, $c, $item);
+			foreach (array_unique(array_filter(array_map('trim', $values['tags'] ?? []))) as $tag) {
+				$this->addTag($userId, $item['id'], $tag);
+			}
+		});
 		return ['id' => $item['id'], 'conflictId' => ''];
 	}
 

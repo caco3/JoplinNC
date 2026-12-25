@@ -61,6 +61,7 @@
 		"Convert to to-do": "In Aufgabe umwandeln",
 		"Could not delete: {error}": "Löschen nicht möglich: {error}",
 		"Could not load the history: {error}": "Der Verlauf konnte nicht geladen werden: {error}",
+		"Could not load the note: {error}": "Die Notiz konnte nicht geladen werden: {error}",
 		"Could not lock: {error}": "Sperren nicht möglich: {error}",
 		"Could not restore: {error}": "Wiederherstellen nicht möglich: {error}",
 		"Could not save the diagram": "Das Diagramm konnte nicht gespeichert werden",
@@ -89,6 +90,7 @@
 		"Download {name}": "{name} herunterladen",
 		"Due date": "Fälligkeitsdatum",
 		"Due {date}": "Fällig {date}",
+		"Duplicate": "Duplizieren",
 		"E-mail": "E-Mail",
 		"Edit": "Bearbeiten",
 		"Editor and preview": "Editor und Vorschau",
@@ -107,6 +109,7 @@
 		"Folder of the Joplin sync data in your files": "Ordner mit den Joplin-Synchronisationsdaten in Ihren Dateien",
 		"For all users": "Für alle Benutzer",
 		"Formatting": "Formatierung",
+		"From a template": "Aus einer Vorlage",
 		"Heading (repeat for the next level)": "Überschrift (wiederholen für die nächste Ebene)",
 		"Horizontal line": "Trennlinie",
 		"info.json in the sync folder is not valid JSON.": "info.json im Synchronisationsordner ist kein gültiges JSON.",
@@ -191,6 +194,7 @@
 		"Preview": "Vorschau",
 		"Preview only": "Nur Vorschau",
 		"Previous": "Zurück",
+		"Print or save as PDF": "Drucken oder als PDF speichern",
 		"Quote": "Zitat",
 		"Regular expression": "Regulärer Ausdruck",
 		"Remove due date": "Fälligkeitsdatum entfernen",
@@ -246,6 +250,7 @@
 		"The folder name is not valid.": "Der Ordnername ist ungültig.",
 		"The Joplin Server account has not been set up by a Joplin app yet.": "Das Konto auf dem Joplin Server wurde noch von keiner Joplin-App eingerichtet.",
 		"The note could not be loaded": "Die Notiz konnte nicht geladen werden",
+		"The note could not be printed: {error}": "Die Notiz konnte nicht gedruckt werden: {error}",
 		"The note history cannot be read (it may be encrypted).": "Der Notizverlauf kann nicht gelesen werden (er ist vielleicht verschlüsselt).",
 		"The note history was changed in another Joplin app. Please try again.": "Der Notizverlauf wurde in einer anderen Joplin-App geändert. Bitte versuchen Sie es noch einmal.",
 		"The note was changed in another Joplin app. Please try again.": "Die Notiz wurde in einer anderen Joplin-App geändert. Bitte versuchen Sie es noch einmal.",
@@ -320,7 +325,8 @@
 		"Your notes are end-to-end encrypted. Unlock them with your master password first.": "Ihre Notizen sind Ende-zu-Ende-verschlüsselt. Entsperren Sie sie zuerst mit Ihrem Master-Passwort.",
 		"{done} of {total} notes were changed. {error}": "{done} von {total} Notizen wurden geändert. {error}",
 		"{done} of {total} notes…": "{done} von {total} Notizen…",
-		"{n} min ago": "vor {n} Min."
+		"{n} min ago": "vor {n} Min.",
+		"{title} (copy)": "{title} (Kopie)"
 	},
 	"pluralForm": "nplurals=2; plural=(n != 1);"
 }

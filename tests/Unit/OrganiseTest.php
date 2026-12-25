@@ -220,4 +220,30 @@ class OrganiseTest extends TestCase {
 		$this->assertSame(0, (int)$this->remoteItem($copy)['is_conflict']);
 		$this->assertSame('', $this->remoteItem($copy)['conflict_original_id']);
 	}
+
+	// ---------------------------------------------------------------- new notes with properties
+
+	public function testANoteIsCreatedWithTagsAndProperties(): void {
+		$folder = $this->folder(1, 'Work');
+		$tag = $this->tag(20, 'plan');
+		$id = $this->writer->createNote(self::USER, ['parentId' => $folder, 'title' => 'Imported', 'isTodo' => true, 'tags' => ['Plan', 'new', ' new ', ''], 'properties' => [
+			'createdTime' => 1000, 'updatedTime' => -2000, 'todoCompleted' => 3000, 'sourceUrl' => "https://example.com/\nid: x", 'author' => 'Eve',
+			'latitude' => '46.5', 'longitude' => 7.25, 'altitude' => 'high', 'markupLanguage' => 2,
+		]])['id'];
+		$note = $this->remoteItem($id);
+		$this->assertSame(['1000', '-2000', '3000'], array_map('strval', [$note['user_created_time'], $note['user_updated_time'], $note['todo_completed']]));
+		$this->assertGreaterThan(self::BASE, $note['updated_time'], 'the time that decides about syncing is now');
+		$this->assertSame(['https://example.com/ id: x', 'Eve', '46.50000000', '7.25000000', '0.0000'], [$note['source_url'], $note['author'], $note['latitude'], $note['longitude'], $note['altitude']]);
+		$this->assertSame(2, (int)$note['markup_language']);
+		$tags = $this->items->note(self::USER, $id)['tags'];
+		$this->assertSame(['new', 'plan'], array_column($tags, 'title'));
+		$this->assertContains($tag, array_column($tags, 'id'), 'the existing tag is used');
+		$this->assertSame(1, count(array_keys($this->calls, 'lock')));
+	}
+
+	public function testOnlyATodoIsCompleted(): void {
+		$id = $this->writer->createNote(self::USER, ['parentId' => $this->folder(1, 'Work'), 'properties' => ['todoCompleted' => 3000]])['id'];
+		$this->assertSame(0, (int)$this->remoteItem($id)['todo_completed']);
+		$this->assertSame(1, (int)$this->remoteItem($id)['markup_language']);
+	}
 }

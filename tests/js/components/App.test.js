@@ -95,6 +95,15 @@ describe('App', () => {
 			expect(wrapper.vm.syncError).toBe('')
 		})
 
+		it('keeps no titles in the page when a sync finds the notes locked', async () => {
+			const wrapper = await start()
+			expect(wrapper.vm.folders).not.toEqual([])
+			wrapper.vm.templates = [{ id: N1, title: 'Secret plan' }]
+			api.sync.mockResolvedValue(syncDone({ e2ee: { enabled: true, unlocked: false } }))
+			await wrapper.vm.sync()
+			for (const list of ['folders', 'tags', 'allTags', 'templates', 'trashedFolders', 'notes']) expect(wrapper.vm[list], list).toEqual([])
+		})
+
 		it('shows the unlock view for locked notes and loads nothing', async () => {
 			const locked = connected({ e2ee: { enabled: true, unlocked: false } })
 			api.sync.mockResolvedValue({ ...locked, result: { done: true, changed: 0, error: '', busy: false } })
@@ -541,6 +550,40 @@ describe('App', () => {
 			await wrapper.vm.createNote(true)
 			expect(api.createNote).toHaveBeenCalledWith({ parentId: F1, isTodo: true })
 			expect(wrapper.vm.editing).toBe(true)
+			expect(wrapper.vm.selectedNoteId).toBe(N2)
+		})
+
+		it('makes notes from templates', async () => {
+			api.folders.mockResolvedValue({ folders, tags: [{ id: T1, title: 'Template', noteCount: 1 }], allTags: [], trashedFolders: [] })
+			api.notes.mockImplementation(async ({ tag }) => ({ notes: tag ? [notes[1]] : notes }))
+			const wrapper = await start()
+			expect(list(wrapper).props('templates')).toEqual([notes[1]])
+			api.note.mockResolvedValueOnce({ note: { id: N2, title: 'x', body: '---\ntemplate_title: Meeting\ntemplate_tags: work\n---\nAgenda', isTodo: false } })
+			api.createNote.mockResolvedValue({ note: { id: N1 } })
+			list(wrapper).vm.$emit('create-from', N2)
+			await flushPromises()
+			expect(api.createNote).toHaveBeenCalledWith({ title: 'Meeting', body: 'Agenda', tags: ['work'], parentId: F1, isTodo: false })
+			expect(wrapper.vm.selectedNoteId).toBe(N1)
+			expect(wrapper.vm.editing).toBe(true)
+		})
+
+		it('has no templates without the tag, and survives when they cannot be loaded', async () => {
+			const wrapper = await start()
+			expect(wrapper.vm.templates).toEqual([])
+			vi.spyOn(console, 'warn').mockImplementation(() => {})
+			wrapper.vm.tags = [{ id: T1, title: 'template' }]
+			api.notes.mockRejectedValueOnce(new Error('boom'))
+			await wrapper.vm.loadTemplates()
+			expect(wrapper.vm.folders).toHaveLength(3)
+		})
+
+		it('duplicates a note with its tags', async () => {
+			const wrapper = await withNote()
+			wrapper.vm.note = { id: N1, title: 'List', body: 'text', parentId: F3, isTodo: true, todoDue: 7, tags: [{ id: T1, title: 'urgent' }], markupLanguage: 1 }
+			api.createNote.mockResolvedValue({ note: { id: N2 } })
+			view(wrapper).vm.$emit('duplicate')
+			await flushPromises()
+			expect(api.createNote).toHaveBeenCalledWith({ title: 'List (copy)', body: 'text', parentId: F3, isTodo: true, todoDue: 7, tags: ['urgent'], properties: { markupLanguage: 1 } })
 			expect(wrapper.vm.selectedNoteId).toBe(N2)
 		})
 

@@ -48,6 +48,8 @@ JoplinNC is a Nextcloud app that acts as a Joplin client *on the server*. Nextcl
 - Create notes, to-dos, notebooks and sub-notebooks; rename notebooks and move them into others; tick checklist items in the rendered note
 - Add, remove, rename and delete tags; attach files and images (button, paste or drag and drop)
 - draw.io diagrams: create them in the editor, click a diagram to change it. Compatible with the Joplin draw.io plugin, so the diagrams can also be edited in Joplin desktop
+- Templates: notes with the tag `template` (see [Templates](#templates)); duplicate notes
+- Print a note or save it as PDF
 - Move notes to another notebook; move notes and whole notebooks to the trash and back; delete for good, or empty the trash
 - Select several notes to move, tag, complete, trash, restore or delete them at once
 - Note history: older versions saved by Joplin (and by JoplinNC before it changes a note) can be viewed and restored; the history is shared with the Joplin apps
@@ -185,6 +187,17 @@ Every word has to be in the title or the text of a note, or in the text the Jopl
 | `any:1` | one of the words and filters is enough (the notebooks stay required) |
 
 A filter with an invalid value is searched as text.
+
+### Templates
+
+Notes with the tag `template` are listed in the *New* menu of the note list. A new note gets the title and text of the template, with these variables filled in, as in the Joplin plugin [Note Templates](https://github.com/joplin/plugin-templates): `{{date}}`, `{{time}}`, `{{datetime}}`, `{{bowm}}` and `{{bows}}` (first day of the week, Monday or Sunday), and `{{#custom_datetime}}YYYY-MM-DD{{/custom_datetime}}` for a format of your own. The title and tags of the new note can be set at the beginning of the template; variables the plugin would ask for stay as they are:
+
+```
+---
+template_title: Meeting {{date}}
+template_tags: work, meeting
+---
+```
 
 ### Admin settings
 

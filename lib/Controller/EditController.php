@@ -40,11 +40,19 @@ class EditController extends Controller {
 		parent::__construct(Application::APP_ID, $request);
 	}
 
+	/**
+	 * @param list<string> $tags titles
+	 * @param array<string, mixed> $properties of a note that existed before, e.g. an imported one:
+	 *   createdTime, updatedTime, todoCompleted (ms), sourceUrl, author, latitude, longitude, altitude,
+	 *   markupLanguage (1: Markdown, 2: HTML)
+	 */
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'POST', url: '/api/notes')]
-	public function createNote(string $parentId, string $title = '', string $body = '', bool $isTodo = false, int $todoDue = 0): JSONResponse {
+	public function createNote(string $parentId, string $title = '', string $body = '', bool $isTodo = false, int $todoDue = 0,
+		array $tags = [], array $properties = []): JSONResponse {
 		return $this->run(fn (string $uid) => $this->noteResult($uid, $this->writer->createNote($uid, [
 			'parentId' => $parentId, 'title' => $title, 'body' => $body, 'isTodo' => $isTodo, 'todoDue' => $todoDue,
+			'tags' => array_filter($tags, 'is_string'), 'properties' => array_filter($properties, 'is_scalar'),
 		])));
 	}
 

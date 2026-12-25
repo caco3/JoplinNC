@@ -210,6 +210,17 @@ export async function browserChecks({ check, nc, user, password, occ, folderId, 
 		await clickText('.note-editor button', 'Done')
 		await sleep(1500)
 
+		// Printing: only the note, from a frame of its own (headless browsers show no dialog)
+		await go(`#/all/note/${noteId}`)
+		await rendered()
+		await clickText('.note-view__titlebar button', 'Note actions')
+		await clickText('button', 'Print or save as PDF')
+		const printed = await page.waitForFunction(() => {
+			const doc = document.querySelector('iframe[sandbox="allow-same-origin allow-modals"]')?.contentDocument
+			return doc?.querySelector('h1.joplinnc-title') && doc.images[0]?.complete ? { title: doc.title, image: doc.images[0].naturalWidth, end: doc.body.textContent.includes('Target heading') } : null
+		}, { timeout: 15000 }).then((handle) => handle.jsonValue()).catch((e) => ({ error: e.message }))
+		check('browser: the note is laid out for printing', printed.title === 'Browser test note' && printed.image > 0 && printed.end, JSON.stringify(printed))
+
 		// Two versions of a note: changes in different lines are merged in the open editor
 		const shared = (await api('POST', '/api/notes', { parentId: folderId, title: 'Edited twice', body: 'first\nsecond\nthird' })).note
 		await go(`#/all/note/${shared.id}`)

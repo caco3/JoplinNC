@@ -13,6 +13,8 @@ vi.mock('../../../src/drawio.js', async (importOriginal) => ({
 	loadDiagram: (...args) => drawio.loadDiagram(...args),
 	saveDiagram: (...args) => drawio.saveDiagram(...args),
 }))
+const printNote = vi.fn()
+vi.mock('../../../src/print.js', () => ({ printNote: (...args) => printNote(...args) }))
 vi.mock('../../../src/components/NoteEditor.vue', () => ({
 	default: defineComponent({ name: 'NoteEditor', props: ['note'], template: '<div class="editor-stub" />' }),
 }))
@@ -305,6 +307,18 @@ describe('NoteView', () => {
 			wrapper.vm.dueDraft = null
 			wrapper.vm.setDue()
 			expect(wrapper.emitted('update')[1]).toEqual([{ todoDue: 0 }])
+		})
+
+		it('prints the note, and says so when that fails', async () => {
+			const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+			vi.spyOn(console, 'error').mockImplementation(() => {})
+			const { wrapper } = await show()
+			await wrapper.vm.print()
+			expect(printNote).toHaveBeenCalledWith(baseNote)
+			expect(alert).not.toHaveBeenCalled()
+			printNote.mockRejectedValueOnce(new Error('no printer'))
+			await wrapper.vm.print()
+			expect(alert).toHaveBeenCalledWith('The note could not be printed: no printer')
 		})
 
 		it('restores a version of the history with the base time, and closes the history', async () => {
