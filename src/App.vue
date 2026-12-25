@@ -154,6 +154,7 @@
 				:loading="loadingNote"
 				:highlight="query"
 				:editing="editing"
+				:encrypted="!!state.e2ee?.enabled"
 				:busy="busy"
 				:message="message"
 				:note-link="note ? absoluteNoteLink(note.id) : '#'"

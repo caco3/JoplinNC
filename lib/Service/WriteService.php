@@ -27,6 +27,8 @@ use OCP\Config\IUserConfig;
  */
 class WriteService {
 	private const LOCK_SYNC = 1;
+	/** @var array<string, array<string, string>> user => item id => master key of the share the item belongs to */
+	private array $shareKeys = [];
 	/** @var array<string, bool> user id => the sync target uses end-to-end encryption */
 	private array $encrypted = [];
 	/** Lock client type "desktop": JoplinNC behaves like a desktop client. */
@@ -339,6 +341,7 @@ class WriteService {
 		// Finish even if the browser gives up waiting: half a notebook in the trash is worse.
 		ignore_user_abort(true);
 		$this->withLock($userId, function (SyncTarget $c) use ($userId, $folderId) {
+			$this->requireNothingSharedInClear($userId, $folderId);
 			$now = $this->now();
 			$walk = function (string $id) use (&$walk, $userId, $c, $now) {
 				foreach ($this->items->children($userId, $id) as $child) {
@@ -361,6 +364,7 @@ class WriteService {
 		$this->requireId($folderId);
 		ignore_user_abort(true);
 		$this->withLock($userId, function (SyncTarget $c) use ($userId, $folderId) {
+			$this->requireNothingSharedInClear($userId, $folderId);
 			$this->restoreParents($userId, $c, $folderId, true);
 			$walk = function (string $id) use (&$walk, $userId, $c) {
 				foreach ($this->items->children($userId, $id) as $child) {
@@ -375,6 +379,30 @@ class WriteService {
 			};
 			$walk($folderId);
 		});
+	}
+
+	/**
+	 * Items others read in clear are not changed while the target is encrypted, see readRemote(). For a
+	 * notebook this is checked before the first change: it must not end up halfway in the trash.
+	 */
+	private function requireNothingSharedInClear(string $userId, string $folderId): void {
+		if (!($this->encrypted[$userId] ?? false)) {
+			return;
+		}
+		$seen = [];
+		$walk = function (string $id) use (&$walk, &$seen, $userId): bool {
+			$seen[$id] = true;
+			foreach ($this->items->children($userId, $id) as $child) {
+				if ($child['sharedInClear'] || (!isset($seen[$child['id']]) && $child['type'] === ItemParser::TYPE_FOLDER && $walk($child['id']))) {
+					return true;
+				}
+			}
+			return false;
+		};
+		$row = $this->items->find($userId, $folderId);
+		if (($row !== null && $this->items->isSharedInClear($row)) || $walk($folderId)) {
+			throw new WriteException('Something in this notebook is published or shared without encryption. Change it in a Joplin app, so that others can still read it.', 409);
+		}
 	}
 
 	/** Restores a note from the trash, and the notebooks it is in if they are in the trash too. */
@@ -536,7 +564,8 @@ class WriteService {
 		}
 		if ($this->encrypted[$userId] ?? false) {
 			// BaseItem.serializeForSync(): only ids and times stay readable.
-			$cipher = $this->encryptOrFail(fn () => $this->e2ee->encryptString($userId, $content));
+			$masterKeyId = $this->shareKeys[$userId][(string)$item['id']] ?? '';
+			$cipher = $this->encryptOrFail(fn () => $this->e2ee->encryptString($userId, $content, $masterKeyId));
 			$outer = $this->serializer->encryptedItem($item, $cipher);
 			$back = $this->e2ee->decryptItem($userId, $this->parser->parse($this->serializer->serialize($outer)));
 			if (($back['body'] ?? null) !== ($item['body'] ?? null) || ($back['title'] ?? '') !== ($item['title'] ?? '')) {
@@ -560,12 +589,23 @@ class WriteService {
 
 	/** Parses an item read from the sync target, decrypting it when it is encrypted. */
 	private function readRemote(string $userId, string $raw): array {
-		$item = $this->parser->parse($raw);
-		if (empty($item['encryption_applied'])) {
-			return $item;
+		$outer = $this->parser->parse($raw);
+		if (empty($outer['encryption_applied'])) {
+			if (($this->encrypted[$userId] ?? false) && ItemRepository::isShared($outer)) {
+				// Published, or in a notebook shared without encryption (Joplin's itemCanBeEncrypted()): encrypted
+				// with the user's key, nobody else could read it any more. Uploading it in clear is not decided
+				// here either: the Joplin apps ask the user before they do that.
+				throw new WriteException('This item is published or shared without encryption. Change it in a Joplin app, so that others can still read it.', 409);
+			}
+			return $outer;
 		}
 		try {
-			return $this->e2ee->decryptItem($userId, $item);
+			$item = $this->e2ee->decryptItem($userId, $outer);
+			if ((string)($item['share_id'] ?? '') !== '') {
+				// An encrypted share has its own master key: the user's own would lock the others out.
+				$this->shareKeys[$userId][(string)$item['id']] = $this->e2ee->masterKeyIdOf($outer);
+			}
+			return $item;
 		} catch (JoplinCryptoException $e) {
 			throw new WriteException('This item cannot be decrypted: ' . $e->getMessage(), 409);
 		}
