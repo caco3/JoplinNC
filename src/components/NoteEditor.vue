@@ -364,6 +364,10 @@ export default {
 			await this.save()
 			return !this.dirty
 		},
+		/** Text that is only in this editor so far. */
+		hasUnsavedText() {
+			return this.dirty || !!this.saving
+		},
 		updatePreview(now = false) {
 			if (this.layout === 'editor') return
 			clearTimeout(this.previewTimer)

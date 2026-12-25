@@ -597,11 +597,11 @@ describe('App', () => {
 			expect(wrapper.vm.note.id).toBe(N1)
 		})
 
-		it('says when the note was deleted elsewhere', async () => {
+		it('says when the note was deleted elsewhere and keeps the editor with its text', async () => {
 			const wrapper = await withNote()
 			wrapper.vm.editing = true
 			wrapper.vm.onDeletedElsewhere()
-			expect(wrapper.vm.editing).toBe(false)
+			expect(wrapper.vm.editing).toBe(true)
 			expect(wrapper.vm.message.text).toContain('deleted in another Joplin app')
 		})
 

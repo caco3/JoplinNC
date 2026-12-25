@@ -91,11 +91,12 @@ class WriteService {
 
 			if ($raw === null) {
 				// Deleted on the server since it was opened: keep the user's text as a conflict copy.
-				if ($local === null || !$this->changesText($changes)) {
+				if (!$this->changesText($changes)) {
 					$this->items->delete($userId, $noteId);
 					throw new WriteException('This note was deleted in another Joplin app.', 404);
 				}
-				$mine = $this->applyChanges($this->localItem($local), $changes);
+				// A sync may have removed the cached note already: the text the user sent is then all there is.
+				$mine = $this->applyChanges($local !== null ? $this->localItem($local) : $this->emptyNote($noteId), $changes);
 				$conflictId = $this->uploadConflictCopy($userId, $c, $mine);
 				$this->items->delete($userId, $noteId);
 				return ['id' => '', 'conflictId' => $conflictId];
@@ -402,6 +403,15 @@ class WriteService {
 			throw new WriteException('Only notes in the trash can be deleted permanently.');
 		}
 		$this->withLock($userId, function (SyncTarget $c) use ($userId, $noteId) {
+			// The cached copy can be older than a restore in another Joplin app: ask the sync target.
+			$raw = $this->clients->withRetry($userId, $c, fn (SyncTarget $cl) => $cl->getItemContent($noteId . '.md'));
+			if ($raw !== null) {
+				// deleted_time stays readable with end-to-end encryption.
+				if ((int)($this->parser->parse($raw)['deleted_time'] ?? 0) === 0) {
+					$this->storeLocal($userId, $this->readRemote($userId, $raw));
+					throw new WriteException('This note was restored in another Joplin app, so it was not deleted.', 409);
+				}
+			}
 			foreach ($this->items->noteTagIds($userId, $noteId) as $id) {
 				$this->deleteRemote($userId, $c, $id);
 			}
@@ -591,6 +601,7 @@ class WriteService {
 		$copy['conflict_original_id'] = $note['id'];
 		$copy['is_shared'] = 0;
 		$copy['share_id'] = '';
+		$copy['deleted_time'] = 0; // the note may be in the trash meanwhile; the copy must not be
 		$now = $this->now();
 		$copy['updated_time'] = $now;
 		$copy['user_updated_time'] = $now;
@@ -640,6 +651,15 @@ class WriteService {
 		$item['body'] = $this->items->field($row, 'body');
 		$item['type_'] = (int)$row['item_type'];
 		return $item;
+	}
+
+	/** A note of which only the id is known (its cached copy is gone). */
+	private function emptyNote(string $noteId): array {
+		$now = $this->now();
+		return $this->serializer->newItem(ItemParser::TYPE_NOTE, [
+			'id' => $noteId, 'title' => '', 'body' => '', 'parent_id' => '',
+			'created_time' => $now, 'updated_time' => $now, 'user_created_time' => $now, 'user_updated_time' => $now,
+		]);
 	}
 
 	private function requireFolder(string $userId, string $folderId): void {

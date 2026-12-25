@@ -135,6 +135,8 @@ export default {
 	components: { NcAppSettingsDialog, NcAppSettingsSection, NcButton, NcCheckboxRadioSwitch, NcLoadingIcon, NcNoteCard, NcPasswordField, NcTextField },
 	props: {
 		open: { type: Boolean, default: false },
+		/** Saves the text of an open editor; resolves with false if that failed. */
+		saveOpenNote: { type: Function, default: async () => true },
 	},
 	emits: ['update:open', 'changed'],
 	data() {
@@ -243,9 +245,9 @@ export default {
 			}
 		},
 		async forget() {
-			if (!window.confirm(t('Disconnect? JoplinNC clears its cache (notes and attachments) and forgets the connection and the keys. Your notes on the sync target are not touched.'))) {
-				return
-			}
+			const question = t('Disconnect? JoplinNC clears its cache (notes and attachments) and forgets the connection and the keys. Your notes on the sync target are not touched.')
+			const unsaved = await this.saveOpenNote() ? '' : t('The open note has text that could not be saved. It will be lost.') + '\n\n'
+			if (!window.confirm(unsaved + question)) return
 			await api.deleteConnection()
 			this.configured = false
 			this.targetLocked = false
